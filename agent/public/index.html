@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PC Monitor</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="offline">
+  <header class="top">
+    <div class="who">
+      <strong id="host">PC</strong><span id="cpu-model"></span><span id="uptime"></span>
+    </div>
+    <div class="right">
+      <button id="add-btn" class="btn">Add tile</button>
+      <button id="reset-btn" class="btn">Reset layout</button>
+      <button id="edit-btn" class="btn">Edit</button>
+      <span id="status" class="status"><i></i><span id="status-text">Connecting</span></span>
+      <time id="clock"></time>
+    </div>
+  </header>
+
+  <!--
+    Every tile the dashboard can show; app.js copies the chosen ones into
+    <main>. A tile's data-w is its width in grid columns: of 12 in landscape and
+    of 6 in portrait. data-rows is how many rows it spans (1 if not set), and
+    data-h weights the height of each of those rows. Values
+    are filled in by their data-bind name, because two tiles can show the same value.
+  -->
+  <template id="tiles">
+    <section class="card" data-tile="cpu" data-name="CPU" data-w="3" data-h="1.3">
+      <h2>CPU</h2>
+      <div class="value"><span data-bind="cpu-v">–</span><small>%</small></div>
+      <p class="detail" data-bind="cpu-d">&nbsp;</p>
+      <div class="chart" data-chart="cpu"></div>
+    </section>
+
+    <section class="card" data-tile="gpu" data-name="GPU" data-w="3" data-h="1.3">
+      <h2>GPU</h2>
+      <div class="value-row"><div class="value"><span data-bind="gpu-v">–</span><small>%</small></div><div class="spinners" data-spinners></div></div>
+      <p class="detail"><span data-bind="gpu-name">&nbsp;</span><span class="part" data-bind="gpu-temp"></span><span class="part" data-bind="gpu-power"></span></p>
+      <div class="chart" data-chart="gpu"></div>
+    </section>
+
+    <section class="card" data-tile="memory" data-name="Memory" data-w="3" data-h="1.3">
+      <h2>Memory</h2>
+      <div class="value"><span data-bind="mem-v">–</span><small>%</small></div>
+      <p class="detail" data-bind="mem-d">&nbsp;</p>
+      <div class="chart" data-chart="mem"></div>
+    </section>
+
+    <section class="card" data-tile="fps" data-name="Frame rate" data-w="3" data-h="1.3">
+      <h2>Frame rate</h2>
+      <div class="value"><span data-bind="fps-v">–</span><small>fps</small></div>
+      <p class="detail" data-bind="fps-d">&nbsp;</p>
+      <div class="chart" data-chart="fps"></div>
+    </section>
+
+    <section class="card" data-tile="cpu-threads" data-name="CPU with threads" data-w="6" data-h="1.3">
+      <h2>CPU <span><span data-bind="threads-n">–</span> threads · busiest <span class="pct" data-bind="threads-busiest">–</span></span></h2>
+      <div class="split">
+        <div class="stack">
+          <div class="value"><span data-bind="cpu-v">–</span><small>%</small></div>
+          <p class="detail" data-bind="cpu-d">&nbsp;</p>
+          <div class="chart" data-chart="cpu"></div>
+        </div>
+        <div class="cols" data-threads></div>
+      </div>
+    </section>
+
+    <section class="card" data-tile="threads" data-name="CPU threads" data-w="6">
+      <h2>CPU threads <span><span data-bind="threads-n">–</span> threads · busiest <span class="pct" data-bind="threads-busiest">–</span></span></h2>
+      <div class="cols" data-threads></div>
+    </section>
+
+    <section class="card" data-tile="threads-small" data-name="CPU threads, small" data-w="3">
+      <h2>CPU threads <span>busiest <span class="pct" data-bind="threads-busiest">–</span></span></h2>
+      <div class="cols" data-threads></div>
+    </section>
+
+    <section class="card" data-tile="graphics" data-name="Graphics card" data-w="3" data-h="1.3">
+      <h2 data-bind="card-name">Graphics card</h2>
+      <div class="rows">
+        <div class="row"><span>VRAM</span><b data-bind="vram-v">–</b><div class="meter"><i data-meter="vram"></i></div></div>
+        <div class="row"><span>Power</span><b data-bind="power-v">–</b><div class="meter"><i data-meter="power"></i></div></div>
+        <div class="row"><span>Core clock</span><b data-bind="clock-v">–</b></div>
+        <div class="row"><span>Memory clock</span><b data-bind="memclock-v">–</b></div>
+        <div class="fans" data-fans></div>
+      </div>
+    </section>
+
+    <section class="card" data-tile="gpu-card" data-name="GPU with graphics card" data-w="6" data-h="1.3">
+      <h2>GPU <span data-bind="card-name"></span></h2>
+      <div class="split">
+        <div class="stack">
+          <div class="value-row"><div class="value"><span data-bind="gpu-v">–</span><small>%</small></div><div class="spinners" data-spinners></div></div>
+          <p class="detail"><span data-bind="gpu-name">&nbsp;</span><span class="part" data-bind="gpu-temp"></span><span class="part" data-bind="gpu-power"></span></p>
+          <div class="chart" data-chart="gpu"></div>
+        </div>
+        <div class="rows">
+          <div class="row"><span>VRAM</span><b data-bind="vram-v">–</b><div class="meter"><i data-meter="vram"></i></div></div>
+          <div class="row"><span>Power</span><b data-bind="power-v">–</b><div class="meter"><i data-meter="power"></i></div></div>
+          <div class="row"><span>Core clock</span><b data-bind="clock-v">–</b></div>
+          <div class="row"><span>Memory clock</span><b data-bind="memclock-v">–</b></div>
+          <div class="fans" data-fans></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" data-tile="cpu-tall" data-name="CPU with threads, tall" data-w="3" data-rows="2">
+      <h2>CPU <span>busiest <span class="pct" data-bind="threads-busiest">–</span></span></h2>
+      <div class="value"><span data-bind="cpu-v">–</span><small>%</small></div>
+      <p class="detail" data-bind="cpu-d">&nbsp;</p>
+      <div class="chart" data-chart="cpu"></div>
+      <div class="cols" data-threads></div>
+    </section>
+
+    <section class="card" data-tile="gpu-tall" data-name="GPU with graphics card, tall" data-w="3" data-rows="2">
+      <h2>GPU <span data-bind="card-name"></span></h2>
+      <div class="value-row"><div class="value"><span data-bind="gpu-v">–</span><small>%</small></div><div class="spinners" data-spinners></div></div>
+      <p class="detail"><span data-bind="gpu-name">&nbsp;</span><span class="part" data-bind="gpu-temp"></span><span class="part" data-bind="gpu-power"></span></p>
+      <div class="chart" data-chart="gpu"></div>
+      <div class="rows">
+        <div class="row"><span>VRAM</span><b data-bind="vram-v">–</b><div class="meter"><i data-meter="vram"></i></div></div>
+        <div class="row"><span>Power</span><b data-bind="power-v">–</b><div class="meter"><i data-meter="power"></i></div></div>
+        <div class="row"><span>Core clock</span><b data-bind="clock-v">–</b></div>
+        <div class="row"><span>Memory clock</span><b data-bind="memclock-v">–</b></div>
+        <div class="fans" data-fans></div>
+      </div>
+    </section>
+
+    <section class="card" data-tile="drives" data-name="Drives" data-w="3">
+      <h2>Drives</h2>
+      <div class="rows" data-drives></div>
+    </section>
+
+    <section class="card" data-tile="network" data-name="Network" data-w="6">
+      <h2>Network
+        <span class="legend">
+          <span><i class="key s1"></i>Down <b data-bind="net-rx">–</b></span>
+          <span><i class="key s2"></i>Up <b data-bind="net-tx">–</b></span>
+        </span>
+      </h2>
+      <div class="chart" data-chart="net"></div>
+    </section>
+
+    <section class="card" data-tile="disk" data-name="Disk" data-w="6">
+      <h2>Disk
+        <span class="legend">
+          <span><i class="key s1"></i>Read <b data-bind="disk-r">–</b></span>
+          <span><i class="key s2"></i>Write <b data-bind="disk-w">–</b></span>
+          <span>Active <b data-bind="disk-a">–</b></span>
+        </span>
+      </h2>
+      <div class="chart" data-chart="disk"></div>
+    </section>
+
+    <section class="card" data-tile="disk-drives" data-name="Disk with drives" data-w="6">
+      <h2>Disk
+        <span class="legend">
+          <span><i class="key s1"></i>Read <b data-bind="disk-r">–</b></span>
+          <span><i class="key s2"></i>Write <b data-bind="disk-w">–</b></span>
+          <span>Active <b data-bind="disk-a">–</b></span>
+        </span>
+      </h2>
+      <div class="split side">
+        <div class="chart" data-chart="disk"></div>
+        <div class="rows" data-drives></div>
+      </div>
+    </section>
+  </template>
+
+  <main class="grid"></main>
+
+  <div id="add-panel" class="panel" hidden>
+    <div class="sheet">
+      <h2>Add a tile <button id="add-close" class="btn">Close</button></h2>
+      <div id="add-list" class="add-list"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

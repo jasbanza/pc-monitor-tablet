@@ -1,0 +1,196 @@
+# PC Monitor for an Android tablet
+
+Turn a spare Android tablet into a live performance dashboard for your Windows PC. The tablet connects over its USB cable, so it needs no Wi-Fi and no network setup. The dashboard shows CPU, per-thread load, memory, the NVIDIA GPU, frame rate, disk, network and drive space, ten times a second.
+
+![The dashboard on the tablet](docs/dashboard.gif)
+
+## Features
+
+- Live charts of the last 30 seconds, ten samples a second, with a solid 3-second average over the raw samples.
+- CPU load and clock, with a bar for each thread and a dot that holds each thread's peak for 5 seconds.
+- GPU load, temperature, power, VRAM, clocks and each fan's speed in % and RPM, with fan icons that turn at the fan's speed.
+- Frame rate of the game or app in the foreground, through Intel's PresentMon.
+- Disk read, write and active time, network speeds, and the space on each drive.
+- Orange highlights on any value that stays over its limit, such as a percentage over 90%.
+- A layout editor: drag, add, remove and pin tiles, on the tablet or in a browser on the PC. Pins are kept separately for landscape and portrait.
+- The tablet's screen stays on while it charges, and the dashboard opens by itself when you plug the tablet in.
+- A tray icon on the PC shows the connection status.
+
+| Landscape | Portrait | Add a tile |
+|---|---|---|
+| ![Landscape](docs/tablet.png) | ![Portrait](docs/portrait.png) | ![Add a tile](docs/add-tile.png) |
+
+## How it works
+
+There are two parts:
+
+- **The agent** (`agent/`) runs on the PC. It is a Node.js server with no dependencies. It reads the Windows performance counters, `nvidia-smi` and PresentMon, and it serves the dashboard on `127.0.0.1:8642`, which only the PC itself can reach. It runs `adb reverse` for each connected tablet, so the tablet can reach that port over the USB cable. When a tablet connects, the agent wakes its screen and opens the app.
+- **The app** (`android/`) runs on the tablet. It shows the dashboard full screen and keeps the screen on while the tablet charges. The power button still turns the screen off. On battery, the normal screen timeout applies.
+
+A small tray app (`tray/`) starts the agent, restarts it if it stops, and shows its status.
+
+## Requirements
+
+- Windows 10 or 11.
+- [Node.js](https://nodejs.org/) on your `PATH`. It was tested with Node.js 24.
+- `adb` from the [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools), on your `PATH` or at `%LOCALAPPDATA%\Android\Sdk\platform-tools` (where Android Studio installs it).
+- An Android tablet with Android 8.0 or later and [USB debugging](https://developer.android.com/studio/debug/dev-options) turned on.
+- To build the app: JDK 17 and the Android SDK (platform 35). [Android Studio](https://developer.android.com/studio) installs both.
+- Optional: an NVIDIA GPU for the GPU tiles, and PresentMon for the frame rate.
+
+The repo has no binaries. You build the small Windows helpers and the Android app yourself, as described below.
+
+## Set it up
+
+### 1. Get the code and build the Windows helpers
+
+```powershell
+git clone https://github.com/jasbanza/pc-monitor-tablet.git
+cd pc-monitor-tablet
+.\tray\build.cmd
+```
+
+`build.cmd` uses the C# compiler that ships with Windows, so it needs no other tools. It builds the tray app and three helpers for the agent:
+
+- `agent\sampler.exe` reads the Windows performance counters.
+- `agent\foreground.exe` reports which app is in the foreground.
+- `agent\gpufans.exe` reads each GPU fan's speed in RPM, which `nvidia-smi` does not report.
+
+### 2. Add PresentMon for the frame rate (optional)
+
+The **Frame rate** tile needs Intel's [PresentMon](https://github.com/GameTechDev/PresentMon). Download its console app to `tools\presentmon\PresentMon.exe`:
+
+```powershell
+New-Item -ItemType Directory -Force tools\presentmon
+Invoke-WebRequest https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe -OutFile tools\presentmon\PresentMon.exe
+```
+
+PresentMon needs your account to be in the Windows group "Performance Log Users". Run this once in a PowerShell window opened with **Run as administrator**:
+
+```powershell
+Add-LocalGroupMember -SID 'S-1-5-32-559' -Member "$env:USERDOMAIN\$env:USERNAME"
+```
+
+If the administrator window runs as a different account, put your own account name after `-Member`. Sign out of Windows and back in for the group to take effect. Until then, the tile shows "Sign out and in to enable".
+
+Without PresentMon, the Frame rate tile shows no frame rate. You can remove it from the layout.
+
+### 3. Build and install the app on the tablet
+
+Tell Gradle where the Android SDK is. Either set `ANDROID_HOME`, or create `android\local.properties` with your SDK path:
+
+```properties
+sdk.dir=C:/Users/YOUR_NAME/AppData/Local/Android/Sdk
+```
+
+Then build the app with JDK 17 and install it. Connect the tablet and accept the "Allow USB debugging?" prompt on it first.
+
+```powershell
+$env:JAVA_HOME = "C:\path\to\jdk-17"
+cd android
+.\gradlew.bat assembleDebug
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+cd ..
+```
+
+You can also open the `android` folder in Android Studio and run the app from there.
+
+The app stays installed like any other app. You only need to install it again after you change `android/`.
+
+### 4. Start the tray app
+
+```powershell
+.\tray\PcMonitorTray.exe
+```
+
+The tray icon turns green when the tablet shows the dashboard. To start the tray app each time you log in, run this from the repo folder:
+
+```powershell
+New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'PC Monitor' -Value "`"$PWD\tray\PcMonitorTray.exe`"" -PropertyType String -Force
+```
+
+You can turn it off again in Task Manager under Startup apps, or remove it:
+
+```powershell
+Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'PC Monitor'
+```
+
+## Use it
+
+The tray icon shows the connection status:
+
+| Icon | Meaning |
+|---|---|
+| Green | The tablet is showing the dashboard. |
+| Amber | The tablet is connected but the dashboard is not open, or the tablet needs attention (see the tooltip). |
+| Gray | Waiting for the tablet, or the agent is starting. |
+| Red | The agent stopped. The tray app restarts it by itself. |
+
+Right-click the icon for **Reconnect tablet** (forward the port again and reopen the app), **Edit layout** and **Quit**.
+
+Reconnecting is automatic. The agent checks for the tablet every 3 seconds, and the app reconnects to the agent by itself.
+
+## Change the layout
+
+Tap **Edit** at the top of the dashboard, or choose **Edit layout** in the tray menu to edit in a browser on the PC. In edit mode:
+
+- Drag a tile onto another to move it.
+- Tap **Pin** on a tile to fix it where it is, at its current width. The other tiles flow and stretch around pinned tiles. You cannot drag a pinned tile; tap **Unpin** to free it. A pin holds only in the orientation you made it in, because landscape and portrait use different grids.
+- Tap **Remove** on a tile to take it off the dashboard.
+- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width.
+- Tap **Reset layout** to restore the default tiles and remove all pins.
+
+The agent saves the layout in `agent/layout.json`. Every open dashboard updates as you edit, so you can edit on the PC and watch the tablet change. When there are more tiles than fit, the dashboard scrolls.
+
+## Update rate and highlights
+
+The dashboard updates ten times a second, and each chart shows the last 30 seconds. The agent sends each reading as soon as it reads the counters, so it skips no reading and sends none twice. GPU power is the driver's instant reading, not its 1-second average; the driver updates it about four times a second.
+
+Three things keep the fast values readable without slowing them down:
+
+- Each chart draws the average of the last 3 seconds as a solid line, over the samples at 75% opacity in the same color. The memory chart has no average, and its scale is fixed at 0 to 100%. The other charts scale to the highest value in view.
+- A white dot on each CPU thread bar marks the thread's peak. It holds for 5 seconds or until a higher peak.
+- The busiest-thread %, the CPU clock, the network speeds and the disk Read, Write and Active values show the highest value of the last 300 ms.
+
+A value is over its limit when its average over the last 3 seconds is above that limit. The limits are:
+
+- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans and disk Active.
+- 65 °C for GPU temperature.
+- 100 Mbps for network speed, down or up.
+
+While a value is over its limit, its tile gets an orange border, and the value, its chart or its meter turn orange. A drive more than 90% full gets an orange meter, and its tile keeps its normal border.
+
+The fan icons turn a small step with each sample, not in a smooth animation. The test tablet stalls for about 66 ms after each sample, so a smooth spin would stutter.
+
+On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dashboard uses about 125% of one core, out of eight. That is more than 100% because the work runs on several threads at once, each on its own core: the page, the WebView's GPU thread, which draws the charts, and Android's render thread.
+
+## Frame rate
+
+The **Frame rate** tile shows the FPS of the app in the foreground, with its name. When that app draws nothing, the tile shows the app that draws the most frames. The FPS is the number of frames the app presented in the last second.
+
+## Troubleshooting
+
+The tray icon's tooltip says what is wrong.
+
+- **The tray says "Tablet not responding: change its USB mode".** Sometimes the tablet's debugging link stalls while the cable stays connected: Windows still lists the tablet, but adb gets no answer. Open the tablet's USB notification and pick a different USB mode, which restarts the link. Any USB mode works while USB debugging is on.
+- **"Allow USB debugging on the tablet".** Accept the "Allow USB debugging?" prompt on the tablet.
+- **"Waiting for the tablet" does not change.** Run `adb devices`. If the tablet is not listed, check the cable and make sure USB debugging is on.
+- **"adb not found".** Install the Android SDK Platform-Tools, and put `adb` on your `PATH`.
+- **To see the agent's log**, quit the tray app and run `start-agent.cmd`.
+
+## Change the code
+
+- The dashboard (`agent/public/`) is plain HTML, CSS and JavaScript, and the agent serves it. The tablet reloads the page each time the agent starts, so to see your changes there, quit the tray app and start it again.
+- After you change `tray/PcMonitorTray.cs` or a helper in `agent/`, quit the tray app and run `tray\build.cmd` again.
+- After you change `android/`, rebuild and reinstall the app.
+- To use a different port, set `PC_MONITOR_PORT` for the agent and change `DASHBOARD_URL` in `MainActivity.kt`.
+
+## Notes
+
+- CPU temperature is not shown. Windows does not expose a real CPU temperature without a kernel driver such as LibreHardwareMonitor's.
+- GPU figures come from `nvidia-smi` and the NVIDIA driver, so the dashboard shows only NVIDIA cards. The card's maker (for example ASUS) comes from its PCI subsystem ID.
+- `android/gradle/wrapper/gradle-wrapper.jar` is the standard Gradle wrapper, which downloads Gradle for the build.
+
+## License
+
+[MIT](LICENSE)

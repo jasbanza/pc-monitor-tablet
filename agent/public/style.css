@@ -1,0 +1,308 @@
+:root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface: #191919;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.1);
+  --s1: #338ced;
+  --s2: #e76624;
+  --track: #1f3248;
+  --good: #0aac23;
+  --warning: #fbb315;
+  --gap: clamp(6px, 1.4vh, 12px);
+  --small: clamp(11px, min(2.4vh, 2.6vw), 17px);
+  --value: clamp(28px, min(9vh, 9vw), 80px);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body { height: 100%; background: var(--page); color: var(--ink); }
+
+body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: var(--gap);
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+main { transition: opacity 0.4s; }
+body.offline main { opacity: 0.45; }
+
+/* Header */
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1em;
+  padding: 0 4px;
+  font-size: var(--small);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.who { overflow: hidden; text-overflow: ellipsis; }
+.who strong { color: var(--ink); font-weight: 600; }
+.who span:not(:empty)::before { content: "·"; margin: 0 0.5em; }
+.right { display: flex; align-items: center; gap: 1em; }
+.status i {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.4em;
+  border-radius: 50%;
+  background: var(--warning);
+}
+.status.live i { background: var(--good); }
+#clock { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+/* Layout editing */
+.btn {
+  padding: 0.25em 0.8em;
+  font: inherit;
+  color: var(--ink-2);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+#add-btn, #reset-btn, .actions { display: none; }
+body.editing #add-btn, body.editing #reset-btn { display: inline-block; }
+body.editing #edit-btn { color: var(--page); background: var(--ink); }
+
+body.editing main .card { touch-action: none; cursor: grab; outline: 1px dashed var(--axis); }
+body.editing .card.dragging { outline: 2px solid var(--s1); cursor: grabbing; }
+body.editing .card.pinned { outline: 1px solid var(--s1); cursor: default; }
+body.editing .actions { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: flex; gap: 6px; }
+.actions .btn { background: var(--surface); }
+
+/* The add panel: the tiles that are not on the dashboard */
+.panel {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.panel[hidden] { display: none; }
+.sheet {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.add-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: var(--small);
+  color: var(--ink-2);
+}
+.add-list .btn { width: min-content; padding: 8px; text-align: left; color: var(--ink); }
+.preview { margin-bottom: 6px; }
+.preview .card { zoom: 0.4; pointer-events: none; }
+.add-list .btn > small { display: block; color: var(--ink-2); }
+
+/* Layout: app.js packs the sections into rows and sets the columns and rows */
+main.grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto; /* more tiles than fit: scroll */
+  display: grid;
+  gap: var(--gap);
+}
+
+/* Over a limit: the orange of the charts' second series */
+.card.alert { border-color: var(--s2); box-shadow: inset 0 0 0 1px var(--s2); }
+/* The values, charts and meters that put a tile over its limit */
+.card [data-bind].over, .value .over + small, .fans.over b { color: var(--s2); }
+.chart.over .line.s1 { stroke: var(--s2); }
+.chart.over .area { fill: var(--s2); }
+.meter i.over, .rows .row.alert .meter i { background: var(--s2); }
+.spinners.over .blade { fill: var(--s2); }
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: clamp(8px, 1.8vh, 16px) clamp(10px, 1.6vw, 18px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1em;
+  font-size: var(--small);
+  font-weight: 500;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+/* A percentage that changes width from 9% to 10% would push the text beside it */
+.pct { display: inline-block; min-width: 4.5ch; text-align: right; font-variant-numeric: tabular-nums; }
+
+.value {
+  font-size: var(--value);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.value small { margin-left: 0.08em; font-size: 0.45em; font-weight: 500; color: var(--ink-2); }
+
+/* GPU fan icons beside the GPU %: each spins in proportion to its fan */
+.value-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5em; }
+.spinners { display: flex; gap: 0.15em; font-size: var(--value); }
+.spinners svg { width: 0.62em; height: 0.62em; }
+.spinners .ring { fill: none; stroke: var(--axis); stroke-width: 4; }
+.spinners .blade { fill: var(--ink-2); }
+
+.detail .part:not(:empty)::before { content: "·"; margin: 0 0.4em; }
+
+.detail {
+  overflow: hidden;
+  font-size: var(--small);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Legend: a colored key beside ink text */
+.legend { display: flex; gap: 1.1em; }
+/* Fixed-width values, so the labels hold still as the digits change */
+.legend b { display: inline-block; min-width: 8.5ch; text-align: right; }
+.legend [data-bind="disk-a"] { min-width: 4.5ch; }
+.key {
+  display: inline-block;
+  width: 0.9em;
+  height: 3px;
+  margin-right: 0.4em;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+.key.s1 { background: var(--s1); }
+.key.s2 { background: var(--s2); }
+
+/* Time-series charts */
+.chart { position: relative; flex: 1; min-height: 24px; margin-top: 0.6em; }
+.chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.chart .gridline { stroke: var(--grid); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart .baseline { stroke: var(--axis); }
+.chart .line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+.chart .line.s1 { stroke: var(--s1); }
+.chart .line.s2 { stroke: var(--s2); }
+/* The samples under a solid moving average. Stroke opacity, not opacity: the
+   tablet draws a line with opacity in a layer of its own, which costs it more. */
+.chart .line.raw { stroke-opacity: 0.75; }
+.chart .area { fill: var(--s1); fill-opacity: 0.12; }
+.ymax {
+  position: absolute;
+  top: 0;
+  right: 0;
+  transform: translateY(-50%);
+  padding-left: 0.4em;
+  font-size: clamp(10px, 1.9vh, 13px);
+  color: var(--ink-2);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Combined tiles: the summary on the left and the details on the right, or
+   in a tall tile the details below the chart */
+.split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(12px, 2vw, 24px);
+  min-height: 0;
+}
+.split.side { grid-template-columns: 2fr 1fr; } /* details in a narrow column */
+.stack { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.split .cols, .split .rows, .chart + .rows { margin-top: 0.6em; }
+.chart + .rows { flex: none; } /* the chart takes the height the rows leave */
+
+/* CPU thread columns: each a 0-100% column on its own track */
+.cols {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-height: 0;
+  margin-top: 0.6em;
+}
+.col {
+  position: relative;
+  flex: 1;
+  max-width: 24px;
+  display: flex;
+  align-items: flex-end;
+  background: var(--track);
+  border-radius: 4px 4px 0 0;
+}
+.col i {
+  display: block;
+  width: 100%;
+  background: var(--s1);
+  border-radius: 4px 4px 0 0;
+}
+/* The thread's recent peak */
+.peak {
+  position: absolute;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translate(-50%, 50%);
+}
+
+/* Label/value rows, optionally with a meter */
+.rows {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  gap: 0.3em;
+  min-height: 0;
+  font-size: var(--small);
+  color: var(--ink-2);
+}
+.row { display: grid; grid-template-columns: 1fr auto; row-gap: 4px; white-space: nowrap; }
+.fans { display: contents; } /* its rows space out like the others */
+.meter {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  background: var(--track);
+  border-radius: 3px;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--s1);
+  border-radius: 3px;
+}

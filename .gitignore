@@ -1,0 +1,17 @@
+# Built by tray\build.cmd
+*.exe
+
+# Downloaded separately (see the README)
+tools/presentmon/
+
+# Your saved dashboard layout
+agent/layout.json
+
+# Android build output and local settings
+android/local.properties
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+*.apk
+.idea/
