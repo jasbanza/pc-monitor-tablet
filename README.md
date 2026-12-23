@@ -160,6 +160,10 @@ A value is over its limit when its average over the last 3 seconds is above that
 
 While a value is over its limit, its tile gets an orange border, and the value, its chart or its meter turn orange. A drive more than 90% full gets an orange meter, and its tile keeps its normal border.
 
+![Orange highlights](docs/highlights.png)
+
+*Test values that put several limits over at once: the GPU's load, temperature, power and VRAM, the busiest CPU thread, the download speed, and drive C:.*
+
 The fan icons turn a small step with each sample, not in a smooth animation. The test tablet stalls for about 66 ms after each sample, so a smooth spin would stutter.
 
 On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dashboard uses about 125% of one core, out of eight. That is more than 100% because the work runs on several threads at once, each on its own core: the page, the WebView's GPU thread, which draws the charts, and Android's render thread.
