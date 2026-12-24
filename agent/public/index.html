@@ -190,7 +190,7 @@
       <div class="rows usage" data-usage></div>
     </section>
 
-    <section class="card" data-tile="t3-usage" data-name="T3 Code with AI usage" data-w="6" data-needs="t3">
+    <section class="card" data-tile="t3-usage" data-name="T3 Code with AI usage" data-w="6" data-h="1.3" data-needs="t3">
       <h2>T3 Code <span data-bind="t3-working"></span></h2>
       <div class="split">
         <div class="stack">
@@ -201,7 +201,23 @@
       </div>
     </section>
 
-    <section class="card" data-tile="tasks" data-name="Top apps" data-w="6" data-needs="no-t3">
+    <section class="card" data-tile="tasks" data-name="Top apps" data-w="6" data-h="1.3" data-needs="no-t3">
+      <h2>Top apps</h2>
+      <div class="rows tasks" data-tasks></div>
+    </section>
+
+    <section class="card" data-tile="t3-usage-tall" data-name="T3 Code with AI usage, tall" data-w="6" data-rows="2" data-needs="t3">
+      <h2>T3 Code <span data-bind="t3-working"></span></h2>
+      <div class="split">
+        <div class="stack">
+          <div class="value"><span data-bind="t3-waiting">–</span><small> waiting</small></div>
+          <div class="rows sessions" data-sessions></div>
+        </div>
+        <div class="rows usage" data-usage></div>
+      </div>
+    </section>
+
+    <section class="card" data-tile="tasks-tall" data-name="Top apps, tall" data-w="6" data-rows="2" data-needs="no-t3">
       <h2>Top apps</h2>
       <div class="rows tasks" data-tasks></div>
     </section>
@@ -220,6 +236,7 @@
     <div class="sheet">
       <h2>Layouts <button id="layouts-close" class="btn">Close</button></h2>
       <div id="layouts-list" class="layouts-list"></div>
+      <label class="layouts-game">While a game is open, use <select id="layouts-game"></select></label>
       <form id="layouts-new" class="layouts-new">
         <input id="layouts-name" maxlength="40" placeholder="Name of the new layout" autocomplete="off">
         <button class="btn">Save a copy</button>

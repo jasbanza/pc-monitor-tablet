@@ -264,7 +264,7 @@ function currentFps() {
 // second. The Top apps tile shows the busiest, and the names tell which games
 // are open.
 
-const TOP_APPS = 8;
+const TOP_APPS = 12;
 let runningApps = new Map(); // lowercase name -> { name, cpu: smoothed %, mem: bytes }
 let topApps = [];
 
@@ -397,10 +397,11 @@ function send() {
 // ---- Dashboard layouts -------------------------------------------------------
 
 const LAYOUT_FILE = path.join(__dirname, "layout.json");
-// The saved layouts by name, and the one in use. In each layout, `tiles` lists
-// the dashboard's tiles in order (null means the default set), and `pins`
-// holds the pinned tiles' spots for each orientation.
-let layouts = { active: "My layout", layouts: { "My layout": { tiles: null, pins: {} } } };
+// The saved layouts by name, the one in use, and the one to use while a game
+// is open (null: the one in use). In each layout, `tiles` lists the
+// dashboard's tiles in order (null means the default set), and `pins` holds
+// the pinned tiles' spots for each orientation.
+let layouts = { active: "My layout", game: null, layouts: { "My layout": { tiles: null, pins: {} } } };
 try {
   const saved = JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"));
   // A file from before saved layouts holds a single layout.
@@ -431,11 +432,11 @@ function saveLayouts(req, res) {
     const isSpot = (p) => ["row", "col", "span"].every((k) => Number.isInteger(p?.[k]) && p[k] >= 0 && p[k] < 50) && p.span > 0;
     const isLayout = (l) => isMap(l, () => true) && (l.tiles === null || names(l.tiles)) && isMap(l.pins, (m) => isMap(m, isSpot));
     const keys = Object.keys(next?.layouts ?? {});
-    if (!isMap(next?.layouts, isLayout) || keys.length > 20 || !keys.every((k) => k.length && k.length <= 40) || !keys.includes(next.active)) {
+    if (!isMap(next?.layouts, isLayout) || keys.length > 20 || !keys.every((k) => k.length && k.length <= 40) || !keys.includes(next.active) || !(next.game == null || keys.includes(next.game))) {
       res.writeHead(400).end();
       return;
     }
-    layouts = { active: next.active, layouts: Object.fromEntries(keys.map((k) => [k, { tiles: next.layouts[k].tiles, pins: next.layouts[k].pins }])) };
+    layouts = { active: next.active, game: next.game ?? null, layouts: Object.fromEntries(keys.map((k) => [k, { tiles: next.layouts[k].tiles, pins: next.layouts[k].pins }])) };
     fs.writeFileSync(LAYOUT_FILE, JSON.stringify(layouts, null, 2));
     const msg = `event: layout\ndata: ${JSON.stringify(layouts)}\n\n`;
     for (const client of clients) client.write(msg);
@@ -694,7 +695,9 @@ async function syncAdb() {
       }
       if (isNew) {
         known.add(serial);
-        await adbRun(["-s", serial, "shell", `input keyevent KEYCODE_WAKEUP; am start -n ${APP_ACTIVITY}`]);
+        // Clear the app's task first: an `am start -n` intent does not match the
+        // launcher's, so Android would stack another copy on top of the open one.
+        await adbRun(["-s", serial, "shell", `input keyevent KEYCODE_WAKEUP; am start --activity-clear-task -n ${APP_ACTIVITY}`]);
         console.log(`Tablet ${serial}: opened PC Monitor`);
       }
     }

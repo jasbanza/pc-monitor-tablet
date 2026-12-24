@@ -140,6 +140,8 @@ body.editing .card.dormant::after {
 .game-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .not-games { margin-top: 16px; font-size: var(--small); color: var(--ink-2); }
 .not-games summary { cursor: pointer; }
+.layouts-game { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: var(--small); color: var(--ink-2); }
+.layouts-game select { flex: 1; min-width: 0; padding: 0.35em 0.6em; font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 6px; }
 .layouts-new { display: flex; gap: 8px; margin-top: 14px; font-size: var(--small); }
 .layouts-new input {
   flex: 1;
@@ -367,6 +369,9 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
 
 /* Top apps: each app's CPU and memory, cut off at the tile's height */
 .tasks { flex: 1 1 0; justify-content: flex-start; gap: 0.45em; overflow: hidden; margin-top: 0.6em; contain: size; }
+/* A row that does not fit wraps to a second column, out of view, so no row is cut in half */
+.sessions, .tasks { flex-wrap: wrap; }
+.sessions > .row, .tasks > .row { width: 100%; }
 .tasks .row { grid-template-columns: minmax(0, 1fr) 4em 4.5em; column-gap: 0.8em; }
 .tasks .row span { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .tasks .row b { text-align: right; }

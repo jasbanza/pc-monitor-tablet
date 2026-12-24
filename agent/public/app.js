@@ -424,10 +424,11 @@ function checkAlerts(s) {
 
 // ---- Layout -----------------------------------------------------------------
 //
-// The agent keeps the saved layouts ({ active, layouts: { name: layout } }) and
-// sends them to every open dashboard, so edits on the PC show on the tablet
-// live. In a layout ({ tiles, pins }), `tiles` lists the tiles shown, in order;
-// null means the default set. `pins` holds the pinned tiles' spots for each
+// The agent keeps the saved layouts ({ active, game, layouts: { name: layout } })
+// and sends them to every open dashboard, so edits on the PC show on the
+// tablet live. `game` names the layout to show while a game is open, if any.
+// In a layout ({ tiles, pins }), `tiles` lists the tiles shown, in order; null
+// means the default set. `pins` holds the pinned tiles' spots for each
 // orientation: { landscape: { cpu: { row, col, span } } }.
 
 const TEMPLATES = new Map([...$("tiles").content.children].map((t) => [t.dataset.tile, t]));
@@ -435,8 +436,8 @@ const DEFAULT_TILES = ["cpu", "gpu", "memory", "fps", "threads", "graphics", "dr
 const sections = () => [...main.querySelectorAll("section.card")];
 const portrait = matchMedia("(orientation: portrait)");
 const orientation = () => (portrait.matches ? "portrait" : "landscape");
-let layout = { tiles: null, pins: {} }; // the layout in use
-let saved = { active: "My layout", layouts: { "My layout": layout } };
+let layout = { tiles: null, pins: {} }; // the layout on screen
+let saved = { active: "My layout", game: null, layouts: { "My layout": layout } };
 let editing = false;
 let saving = 0; // saves on their way to the agent
 
@@ -594,24 +595,34 @@ function saveLayout() {
   }).finally(() => saving--);
 }
 
+// The layout to show: the one for games while a game is open, if one is set.
+const shownName = () => (latest?.fps && saved.layouts[saved.game] ? saved.game : saved.active);
+
+function showLayout() {
+  layout = saved.layouts[shownName()];
+  applyLayout();
+}
+
 function useLayout(name) {
   saved.active = name;
-  layout = saved.layouts[name];
-  applyLayout();
+  showLayout();
 }
 
 // The layouts panel: tap a layout to use it, or save a copy of the one in use.
 function openLayoutsPanel() {
   const names = Object.keys(saved.layouts);
+  const game = saved.layouts[saved.game] ? saved.game : null;
   $("layouts-list").replaceChildren(...names.map((name) => {
     const row = document.createElement("div");
     row.className = "layout-row";
     row.innerHTML = '<button class="btn use"><span></span><small></small></button><button class="btn delete">Delete</button>';
     const [use, del] = row.children;
-    use.classList.toggle("active", name === saved.active);
+    use.classList.toggle("active", name === shownName());
     use.firstChild.textContent = name;
     const tiles = (saved.layouts[name].tiles ?? DEFAULT_TILES).filter((n) => TEMPLATES.has(n));
-    use.lastChild.textContent = (name === saved.active ? "In use · " : "") + tiles.map((n) => TEMPLATES.get(n).dataset.name).join(", ");
+    const role = name === saved.active ? (game && game !== name ? "In use while no game is open · " : "In use · ")
+      : name === game ? "In use while a game is open · " : "";
+    use.lastChild.textContent = role + tiles.map((n) => TEMPLATES.get(n).dataset.name).join(", ");
     use.addEventListener("click", () => {
       useLayout(name);
       saveLayout();
@@ -620,12 +631,17 @@ function openLayoutsPanel() {
     del.disabled = names.length === 1;
     del.addEventListener("click", () => {
       delete saved.layouts[name];
-      if (name === saved.active) useLayout(Object.keys(saved.layouts)[0]);
+      if (name === saved.game) saved.game = null;
+      if (name === saved.active) saved.active = Object.keys(saved.layouts)[0];
+      showLayout();
       saveLayout();
       openLayoutsPanel();
     });
     return row;
   }));
+  const select = $("layouts-game");
+  select.replaceChildren(new Option("The layout in use", ""), ...names.map((name) => new Option(name, name)));
+  select.value = game ?? "";
   let n = names.length + 1;
   while (saved.layouts[`Layout ${n}`]) n++;
   $("layouts-name").value = `Layout ${n}`;
@@ -638,6 +654,12 @@ $("layouts-new").addEventListener("submit", (e) => {
   for (let i = 2; saved.layouts[name]; i++) name = `${$("layouts-name").value.trim().slice(0, 36)} ${i}`;
   saved.layouts[name] = structuredClone({ tiles: sections().map((s) => s.dataset.tile), pins: layout.pins });
   useLayout(name);
+  saveLayout();
+  openLayoutsPanel();
+});
+$("layouts-game").addEventListener("change", (e) => {
+  saved.game = e.target.value || null;
+  showLayout();
   saveLayout();
   openLayoutsPanel();
 });
@@ -708,7 +730,7 @@ function openAddPanel() {
     tile.style.minHeight = size(Number(t.dataset.rows ?? 1), row); // rows grow to fit, as on the dashboard
     b.children[0].append(tile);
     b.children[1].textContent = t.dataset.name;
-    b.children[2].textContent = (t.dataset.rows ? "Tall" : t.dataset.w === "6" ? "Wide" : "Small") + (t.dataset.needs ? `, ${NEEDS[t.dataset.needs].when}` : "");
+    b.children[2].textContent = (t.dataset.rows ? (t.dataset.w === "6" ? "Wide and tall" : "Tall") : t.dataset.w === "6" ? "Wide" : "Small") + (t.dataset.needs ? `, ${NEEDS[t.dataset.needs].when}` : "");
     b.addEventListener("click", () => {
       main.append(makeTile(t.dataset.tile));
       closeAddPanel();
@@ -802,11 +824,10 @@ function connect() {
     connectedBefore = true;
     const info = JSON.parse(e.data);
     saved = info.layouts;
-    layout = saved.layouts[saved.active];
     t3 = info.t3;
     games = info.games;
     tasks = info.tasks;
-    applyLayout();
+    showLayout();
     setText("host", info.host);
     setText("cpu-model", info.cpuModel.replace(/\s+\d+-Core Processor$/, ""));
     points = info.history.slice(-N);
@@ -818,8 +839,7 @@ function connect() {
     // Keep this screen's drag, and skip an echo of an older save of its own.
     if (dragging || saving) return;
     saved = JSON.parse(e.data);
-    layout = saved.layouts[saved.active];
-    applyLayout();
+    showLayout();
     if (!$("layouts-panel").hidden) openLayoutsPanel();
   });
   source.addEventListener("t3", (e) => {
@@ -838,7 +858,8 @@ function connect() {
   source.addEventListener("sample", (e) => {
     const hadGame = !!latest?.fps;
     latest = JSON.parse(e.data);
-    if (!!latest.fps !== hadGame) arrange();
+    if (layout !== saved.layouts[shownName()] && !dragging) showLayout(); // a game opened or closed
+    else if (!!latest.fps !== hadGame) arrange();
     points.push(latest.point);
     checkAlerts(latest);
     if (points.length > N) points.shift();

@@ -141,7 +141,7 @@ Tap **Edit** at the top of the dashboard, or choose **Edit layout** in the tray 
 - Drag a tile onto another to move it.
 - Tap **Pin** on a tile to fix it where it is, at its current width. The other tiles flow and stretch around pinned tiles. You cannot drag a pinned tile; tap **Unpin** to free it. A pin holds only in the orientation you made it in, because landscape and portrait use different grids.
 - Tap **Remove** on a tile to take it off the dashboard.
-- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code). **Top apps** shows the busiest apps, and it shows only while T3 Code is closed.
+- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code). **Top apps** shows the busiest apps, and it shows only while T3 Code is closed. **T3 Code with AI usage** and **Top apps** also come in tall versions, two rows high: the tall T3 Code tile adds the reset time of each usage limit, and the tall Top apps tile lists more apps.
 - Tap **Reset layout** to restore the default tiles and remove all pins.
 
 Some tiles show only at some times: Frame rate while a game is open, the T3 Code tiles while T3 Code runs, and Top apps while T3 Code is closed. A hidden tile stays in the layout, and the other tiles close the gap. In edit mode, hidden tiles show dimmed, with a note that says when they show, so that you can still move or remove them. To have Top apps take the T3 Code tile's place, put it right after the T3 Code tile.
@@ -155,6 +155,7 @@ Tap **Layouts** at the top of the dashboard to see your saved layouts:
 - Tap a layout to switch to it. Every open dashboard switches with it.
 - Type a name and tap **Save a copy** to save the layout in use under that name, and switch to the copy. Then change the copy in edit mode.
 - Tap **Delete** to delete a layout. You cannot delete the last one.
+- Under **While a game is open, use**, pick a layout for games. The dashboard switches to it while a game is open, and back to the layout in use when the game closes. To edit the games layout, open a game, or switch to the games layout for a moment.
 
 Edits always change the layout in use. The agent saves all the layouts in `agent/layout.json`.
 
