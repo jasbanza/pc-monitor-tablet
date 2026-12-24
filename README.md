@@ -13,6 +13,8 @@ Turn a spare Android tablet into a live performance dashboard for your Windows P
 - Disk read, write and active time, network speeds, and the space on each drive.
 - Orange highlights on any value that stays over its limit, such as a percentage over 90%.
 - A layout editor: drag, add, remove and pin tiles, on the tablet or in a browser on the PC. Pins are kept separately for landscape and portrait.
+- Saved layouts: keep several named layouts and switch between them.
+- Optional T3 Code tiles: the coding-agent threads waiting on you and your AI usage limits, shown while T3 Code runs.
 - The tablet's screen stays on while it charges, and the dashboard opens by itself when you plug the tablet in.
 - A tray icon on the PC shows the connection status.
 
@@ -32,7 +34,7 @@ A small tray app (`tray/`) starts the agent, restarts it if it stops, and shows 
 ## Requirements
 
 - Windows 10 or 11.
-- [Node.js](https://nodejs.org/) on your `PATH`. It was tested with Node.js 24.
+- [Node.js](https://nodejs.org/) on your `PATH`. It was tested with Node.js 24. The T3 Code tiles need Node.js 22.13 or later.
 - `adb` from the [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools), on your `PATH` or at `%LOCALAPPDATA%\Android\Sdk\platform-tools` (where Android Studio installs it).
 - An Android tablet with Android 8.0 or later and [USB debugging](https://developer.android.com/studio/debug/dev-options) turned on.
 - To build the app: JDK 17 and the Android SDK (platform 35). [Android Studio](https://developer.android.com/studio) installs both.
@@ -137,10 +139,20 @@ Tap **Edit** at the top of the dashboard, or choose **Edit layout** in the tray 
 - Drag a tile onto another to move it.
 - Tap **Pin** on a tile to fix it where it is, at its current width. The other tiles flow and stretch around pinned tiles. You cannot drag a pinned tile; tap **Unpin** to free it. A pin holds only in the orientation you made it in, because landscape and portrait use different grids.
 - Tap **Remove** on a tile to take it off the dashboard.
-- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width.
+- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code).
 - Tap **Reset layout** to restore the default tiles and remove all pins.
 
-The agent saves the layout in `agent/layout.json`. Every open dashboard updates as you edit, so you can edit on the PC and watch the tablet change. When there are more tiles than fit, the dashboard scrolls.
+Every open dashboard updates as you edit, so you can edit on the PC and watch the tablet change. When there are more tiles than fit, the dashboard scrolls.
+
+### Saved layouts
+
+Tap **Layouts** at the top of the dashboard to see your saved layouts:
+
+- Tap a layout to switch to it. Every open dashboard switches with it.
+- Type a name and tap **Save a copy** to save the layout in use under that name, and switch to the copy. Then change the copy in edit mode.
+- Tap **Delete** to delete a layout. You cannot delete the last one.
+
+Edits always change the layout in use. The agent saves all the layouts in `agent/layout.json`.
 
 ## Update rate and highlights
 
@@ -154,7 +166,7 @@ Three things keep the fast values readable without slowing them down:
 
 A value is over its limit when its average over the last 3 seconds is above that limit. The limits are:
 
-- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans and disk Active.
+- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans, disk Active and AI usage.
 - 65 °C for GPU temperature.
 - 100 Mbps for network speed, down or up.
 
@@ -171,6 +183,20 @@ On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dash
 ## Frame rate
 
 The **Frame rate** tile shows the FPS of the app in the foreground, with its name. When that app draws nothing, the tile shows the app that draws the most frames. The FPS is the number of frames the app presented in the last second.
+
+## T3 Code
+
+If you use T3 Code, a desktop app for AI coding agents, three tiles show what needs you:
+
+- **T3 Code** shows how many threads are waiting on you, with their titles, and then the threads that are working.
+- **AI usage** shows how much of each provider's usage limits you have used, for example Claude's 5-hour and 7-day limits, with the time until each resets.
+- **T3 Code with AI usage** shows both in one wide tile, with one line for each provider and no reset times.
+
+A thread waits on you when its agent asks you a question, or when its latest run ended (Done, Failed or Stopped) after you last opened the thread. Settled, snoozed and archived threads are left out, and so are subagent threads, because their parent thread reports them.
+
+The agent reads T3 Code's thread database and its usage caches in `%USERPROFILE%\.t3` every 2 seconds. It only reads them and never writes to them. The tiles are hidden while T3 Code is not running, and the other tiles close the gap. The tiles stay in the layout, so they come back when T3 Code starts.
+
+These files are T3 Code's own, not a public interface, so a T3 Code update can change them. If the agent cannot read the threads, the T3 Code tile says so, and the usage still works.
 
 ## Troubleshooting
 

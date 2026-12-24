@@ -113,6 +113,25 @@ body.editing .actions { position: absolute; right: 8px; bottom: 8px; z-index: 1;
 .preview .card { zoom: 0.4; pointer-events: none; }
 .add-list .btn > small { display: block; color: var(--ink-2); }
 
+/* The layouts panel: each saved layout, and a copy of the one in use */
+.layouts-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: var(--small); }
+.layout-row { display: flex; gap: 8px; }
+.layout-row .use { flex: 1; min-width: 0; padding: 8px 10px; text-align: left; color: var(--ink); }
+.layout-row .use.active { border-color: var(--s1); }
+.layout-row .use small { display: block; overflow: hidden; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
+.layout-row .delete:disabled { opacity: 0.4; }
+.layouts-new { display: flex; gap: 8px; margin-top: 14px; font-size: var(--small); }
+.layouts-new input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.35em 0.6em;
+  font: inherit;
+  color: var(--ink);
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 /* Layout: app.js packs the sections into rows and sets the columns and rows */
 main.grid {
   flex: 1;
@@ -131,6 +150,7 @@ main.grid {
 .meter i.over, .rows .row.alert .meter i { background: var(--s2); }
 .spinners.over .blade { fill: var(--s2); }
 
+.card[hidden] { display: none; }
 .card {
   position: relative;
   display: flex;
@@ -306,3 +326,21 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
   background: var(--s1);
   border-radius: 3px;
 }
+
+/* T3 Code: the threads waiting on you, then the dimmer ones working */
+/* Size containment: a long list is cut off at the tile's height, not making the tile taller */
+.sessions { flex: 1 1 0; min-height: 3.2em; justify-content: flex-start; gap: 0.45em; overflow: hidden; margin-top: 0.6em; contain: size; }
+/* In the wide tile, one line per provider: its windows side by side */
+.usage-compact .row { grid-template-columns: 4em minmax(0, 1fr); column-gap: 0.8em; align-items: center; }
+.usage-compact .row > span { overflow: hidden; text-overflow: ellipsis; }
+.usage-compact .windows { display: flex; gap: 0.8em; }
+.usage-compact .window { flex: 1; display: grid; grid-template-columns: auto auto; justify-content: space-between; row-gap: 3px; min-width: 0; }
+.usage-compact em { font-style: normal; }
+.usage-compact b { grid-row: 1; grid-column: 2; }
+.usage-compact .meter { grid-row: 2; }
+.row b.over, .window b.over { color: var(--s2); }
+.sessions .row, .usage .row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 0.8em; }
+.sessions .row span, .usage .row span { overflow: hidden; text-overflow: ellipsis; }
+.sessions .row span { color: var(--ink); }
+.sessions .row b { color: var(--ink-2); }
+.sessions .row.quiet span { color: var(--ink-2); }

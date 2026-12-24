@@ -5,6 +5,7 @@
 // `adb reverse`, which this agent keeps set up for every connected device.
 
 const http = require("node:http");
+const net = require("node:net");
 const os = require("node:os");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -296,20 +297,22 @@ function send() {
   for (const res of clients) res.write(msg);
 }
 
-// ---- Dashboard layout --------------------------------------------------------
+// ---- Dashboard layouts -------------------------------------------------------
 
 const LAYOUT_FILE = path.join(__dirname, "layout.json");
-// `tiles` lists the dashboard's tiles in order; null means the default set.
-// `pins` holds the pinned tiles' spots for each orientation.
-let layout = { tiles: null, pins: {} };
+// The saved layouts by name, and the one in use. In each layout, `tiles` lists
+// the dashboard's tiles in order (null means the default set), and `pins`
+// holds the pinned tiles' spots for each orientation.
+let layouts = { active: "My layout", layouts: { "My layout": { tiles: null, pins: {} } } };
 try {
   const saved = JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"));
-  layout = { tiles: saved.tiles ?? null, pins: saved.pins ?? {} }; // a sample rate saved before it was fixed is dropped
+  // A file from before saved layouts holds a single layout.
+  layouts = saved.layouts ? saved : { active: "My layout", layouts: { "My layout": { tiles: saved.tiles ?? null, pins: saved.pins ?? {} } } };
 } catch {
   // No saved layout yet: the default tiles.
 }
 
-function saveLayout(req, res) {
+function saveLayouts(req, res) {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
@@ -320,19 +323,146 @@ function saveLayout(req, res) {
       next = null;
     }
     const names = (a) => Array.isArray(a) && a.length < 50 && a.every((x) => typeof x === "string");
-    const pins = next?.pins ?? {};
     const isMap = (o, valid) => o && typeof o === "object" && !Array.isArray(o) && Object.values(o).every(valid);
     const isSpot = (p) => ["row", "col", "span"].every((k) => Number.isInteger(p?.[k]) && p[k] >= 0 && p[k] < 50) && p.span > 0;
-    if (!next || !(next.tiles === null || names(next.tiles)) || !isMap(pins, (m) => isMap(m, isSpot))) {
+    const isLayout = (l) => isMap(l, () => true) && (l.tiles === null || names(l.tiles)) && isMap(l.pins, (m) => isMap(m, isSpot));
+    const keys = Object.keys(next?.layouts ?? {});
+    if (!isMap(next?.layouts, isLayout) || keys.length > 20 || !keys.every((k) => k.length && k.length <= 40) || !keys.includes(next.active)) {
       res.writeHead(400).end();
       return;
     }
-    layout = { tiles: next.tiles, pins };
-    fs.writeFileSync(LAYOUT_FILE, JSON.stringify(layout, null, 2));
-    const msg = `event: layout\ndata: ${JSON.stringify(layout)}\n\n`;
+    layouts = { active: next.active, layouts: Object.fromEntries(keys.map((k) => [k, { tiles: next.layouts[k].tiles, pins: next.layouts[k].pins }])) };
+    fs.writeFileSync(LAYOUT_FILE, JSON.stringify(layouts, null, 2));
+    const msg = `event: layout\ndata: ${JSON.stringify(layouts)}\n\n`;
     for (const client of clients) client.write(msg);
     res.writeHead(204).end();
   });
+}
+
+// ---- T3 Code sessions and AI usage ------------------------------------------
+//
+// While T3 Code runs, the agent reads its threads and its providers' usage
+// limits every 2 seconds, read-only, and sends the dashboard what changed.
+// `t3` is null while T3 Code is not running; the dashboard then hides its tiles.
+
+const T3_DIR = path.join(os.homedir(), ".t3");
+let sqlite = null;
+try {
+  sqlite = require("node:sqlite"); // Node.js 22.13 and later
+} catch {}
+let t3 = null;
+let t3Db = null;
+let t3Error = "";
+
+// Each thread with its latest run, and since when it has an unanswered question.
+const THREADS_SQL = `
+  select t.title, t.payload_json, r.status, r.completed_at,
+    (select min(created_at) from orchestration_v2_projection_runtime_requests q
+      where q.thread_id = t.thread_id and q.resolved_at is null) as asked_at
+  from orchestration_v2_projection_threads t
+  left join orchestration_v2_projection_runs r on r.run_id = (
+    select run_id from orchestration_v2_projection_runs
+    where thread_id = t.thread_id order by ordinal desc limit 1)
+  where t.archived_at is null and t.deleted_at is null`;
+const ENDED = { completed: "Done", failed: "Failed", interrupted: "Stopped" };
+const ENDED_BY_YOU = ["cancelled", "rolled_back"];
+
+// A thread waits on you when its agent asks a question, or when its latest run
+// ended after you last opened it. Settled and snoozed threads are left out, and
+// so are subagent threads, whose parent thread reports them.
+function readSessions(now) {
+  t3Db ??= new sqlite.DatabaseSync(path.join(T3_DIR, "userdata", "statev2.sqlite"), { readOnly: true });
+  const minutes = (at) => Math.max(0, Math.round((now - Date.parse(at)) / 60000));
+  const waiting = [];
+  const working = [];
+  for (const row of t3Db.prepare(THREADS_SQL).all()) {
+    const t = JSON.parse(row.payload_json);
+    const ended = row.completed_at;
+    const settled = t.settledOverride !== "active" && t.settledAt && !(ended > t.settledAt);
+    const snoozed = t.snoozedUntil && Date.parse(t.snoozedUntil) > now;
+    if (t.lineage?.relationshipToParent === "subagent" || settled || snoozed || !row.status) continue;
+    if (ENDED[row.status]) {
+      if (!t.lastVisitedAt || ended > t.lastVisitedAt) waiting.push({ title: row.title, state: ENDED[row.status], min: minutes(ended) });
+    } else if (!ENDED_BY_YOU.includes(row.status)) {
+      if (row.asked_at) waiting.push({ title: row.title, state: "Question", min: minutes(row.asked_at) });
+      else working.push({ title: row.title });
+    }
+  }
+  // Questions first, then the newest.
+  waiting.sort((a, b) => (b.state === "Question") - (a.state === "Question") || a.min - b.min);
+  return { waiting, working };
+}
+
+// The usage windows of each provider T3 Code has turned on, from its caches.
+function readUsage(now) {
+  const dir = path.join(T3_DIR, "caches");
+  const usage = [];
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".json"))) {
+    let p;
+    try {
+      p = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"));
+    } catch {
+      continue; // T3 Code is writing it
+    }
+    if (!p.enabled || !p.installed) continue;
+    for (const w of p.usageLimits?.windows ?? []) {
+      if (!w.resetsAt && !w.usedPercent) continue; // a window not in use
+      // "Session" belongs to the provider; "Gemini Models · 5-hour" names its own models.
+      const group = /^(Session|Weekly)$/.test(w.label) ? p.displayName : w.label.split(" · ")[0].replace(/ models$/i, "");
+      const mins = w.windowDurationMins;
+      const span = !mins ? w.kind : mins % 1440 === 0 ? `${mins / 1440}d` : `${Math.round(mins / 60)}h`; // "5h", "7d"
+      usage.push({
+        provider: group,
+        span,
+        name: `${group} ${span}`,
+        percent: Math.round(w.usedPercent),
+        resetsMin: w.resetsAt ? Math.max(0, Math.round((Date.parse(w.resetsAt) - now) / 60000)) : null,
+      });
+    }
+  }
+  return usage.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const reachable = (port) => new Promise((resolve) => {
+  const socket = net.connect({ port, host: "127.0.0.1", timeout: 1000 });
+  const done = (up) => {
+    socket.destroy();
+    resolve(up);
+  };
+  socket.on("connect", () => done(true)).on("error", () => done(false)).on("timeout", () => done(false));
+});
+
+async function pollT3() {
+  let next = null;
+  let port = null;
+  try {
+    ({ port } = JSON.parse(fs.readFileSync(path.join(T3_DIR, "userdata", "server-runtime.json"), "utf8")));
+  } catch {} // T3 Code has never run here
+  if (port && (await reachable(port))) {
+    const now = Date.now();
+    let sessions = { waiting: null, working: [] }; // null: the threads could not be read
+    let error = "";
+    try {
+      if (sqlite) sessions = readSessions(now);
+      else error = "node:sqlite needs Node.js 22.13 or later";
+    } catch (err) {
+      error = err.message;
+    }
+    if (error && error !== t3Error) console.error(`[t3] ${error}`);
+    t3Error = error;
+    let usage = [];
+    try {
+      usage = readUsage(now);
+    } catch {}
+    next = { ...sessions, usage };
+  } else if (t3Db) {
+    t3Db.close();
+    t3Db = null;
+  }
+  const json = JSON.stringify(next);
+  if (json === JSON.stringify(t3)) return;
+  t3 = next;
+  for (const client of clients) client.write(`event: t3\ndata: ${json}\n\n`);
 }
 
 // ---- HTTP server ----------------------------------------------------------
@@ -349,7 +479,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (url.pathname === "/layout" && req.method === "POST") {
-    saveLayout(req, res);
+    saveLayouts(req, res);
     return;
   }
 
@@ -365,7 +495,7 @@ const server = http.createServer((req, res) => {
       "Cache-Control": "no-store",
       Connection: "keep-alive",
     });
-    const info = { host: latest.host, cpuModel: latest.cpuModel, history, layout };
+    const info = { host: latest.host, cpuModel: latest.cpuModel, history, layouts, t3 };
     res.write(`retry: 2000\nevent: hello\ndata: ${JSON.stringify(info, round)}\n\n`);
     clients.add(res);
     req.on("close", () => clients.delete(res));
@@ -493,3 +623,5 @@ keepRunning("foreground", startForegroundWatch);
 keepRunning("gpufans", startGpuFans, (code) => (code === 1 ? 60000 : 3000)); // 1: no NVIDIA driver
 syncAdb();
 setInterval(syncAdb, 3000);
+pollT3();
+setInterval(pollT3, 2000);

@@ -6,6 +6,7 @@ const writeText = (el, text) => { if (el.textContent !== String(text)) el.textCo
 const setText = (id, text) => writeText($(id), text);
 
 let latest = null; // the newest sample
+let t3 = null; // T3 Code's sessions and the AI usage limits; null while T3 Code is not running
 let points = []; // chart values of the latest samples
 let lastSampleAt = Date.now();
 let source = null;
@@ -38,6 +39,10 @@ function uptime(sec) {
 }
 
 const pctLabel = (v) => `${v < 10 ? v.toFixed(1) : Math.round(v)}%`;
+
+// Minutes as "5m", "3h" or "2d" ago, and as "3h 20m" or "2d 4h" to go.
+const ago = (min) => (min < 1 ? "now" : min < 60 ? `${min}m` : min < 1440 ? `${Math.floor(min / 60)}h` : `${Math.floor(min / 1440)}d`);
+const until = (min) => (min < 60 ? `${min}m` : min < 1440 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${Math.floor(min / 1440)}d ${Math.floor((min % 1440) / 60)}h`);
 
 // ---- Charts -----------------------------------------------------------------
 
@@ -229,6 +234,66 @@ function renderDrives(drives) {
   }
 }
 
+// List rows, added or removed to match the number of items.
+function rowsFor(box, n, html, className = "row") {
+  while (box.children.length < n) {
+    const row = document.createElement("div");
+    row.className = className;
+    row.innerHTML = html;
+    box.append(row);
+  }
+  while (box.children.length > n) box.lastChild.remove();
+  return [...box.children];
+}
+
+// The threads waiting on you, then the ones working, and each usage window.
+function renderT3() {
+  if (!t3) return;
+  const { waiting, working, usage } = t3;
+  show("t3-waiting", waiting ? waiting.length : "–");
+  show("t3-working", working.length ? `${working.length} working` : "");
+  const items = waiting
+    ? [...waiting.map((w) => [w.title, `${w.state} · ${ago(w.min)}`, false]), ...working.map((w) => [w.title, "Working", true])]
+    : [["Cannot read T3 Code's threads", "", true]];
+  for (const box of all("[data-sessions]")) {
+    rowsFor(box, items.length, "<span></span><b></b>").forEach((row, i) => {
+      const [title, state, quiet] = items[i];
+      writeText(row.firstChild, title);
+      writeText(row.lastChild, state);
+      row.classList.toggle("quiet", quiet);
+    });
+  }
+  for (const box of all("[data-usage]")) {
+    rowsFor(box, usage.length, '<span></span><b></b><div class="meter"><i></i></div>').forEach((row, i) => {
+      const u = usage[i];
+      const [name, value, bar] = row.children;
+      writeText(name, u.name);
+      writeText(value, u.resetsMin == null ? `${u.percent}%` : `${u.percent}% · ${until(u.resetsMin)}`);
+      bar.firstChild.style.width = `${Math.min(u.percent, 100)}%`;
+      value.classList.toggle("over", u.percent > 90);
+      bar.firstChild.classList.toggle("over", u.percent > 90);
+    });
+  }
+  // One line per provider, its windows side by side, for a tile with less height.
+  const providers = new Map();
+  for (const u of usage) providers.set(u.provider, [...(providers.get(u.provider) ?? []), u]);
+  for (const box of all("[data-usage-compact]")) {
+    rowsFor(box, providers.size, '<span></span><div class="windows"></div>').forEach((row, i) => {
+      const [provider, windows] = [...providers][i];
+      writeText(row.firstChild, provider);
+      rowsFor(row.lastChild, windows.length, '<em></em><div class="meter"><i></i></div><b></b>', "window").forEach((el, j) => {
+        const u = windows[j];
+        const [span, bar, value] = el.children;
+        writeText(span, u.span);
+        writeText(value, `${u.percent}%`);
+        bar.firstChild.style.width = `${Math.min(u.percent, 100)}%`;
+        value.classList.toggle("over", u.percent > 90);
+        bar.firstChild.classList.toggle("over", u.percent > 90);
+      });
+    });
+  }
+}
+
 function render() {
   const s = latest;
   if (!s) return;
@@ -274,6 +339,7 @@ function render() {
 
   renderFans(g);
   renderDrives(s.drives);
+  renderT3();
 
   for (const el of all("[data-chart]")) {
     el.draw(CHARTS[el.dataset.chart].keys.map((key) => points.map((p) => p[key])));
@@ -304,6 +370,7 @@ const ALERTS = [
   { shows: '[data-bind="net-rx"]', limit: 100e6, value: (s) => s.net.rx * 8 }, // bits a second
   { shows: '[data-bind="net-tx"]', limit: 100e6, value: (s) => s.net.tx * 8 },
   { shows: '[data-bind="disk-a"]', limit: 90, value: (s) => s.disk.active },
+  { shows: "[data-usage], [data-usage-compact]", limit: 90, value: () => (t3?.usage.length ? Math.max(...t3.usage.map((u) => u.percent)) : null) },
 ];
 for (const a of ALERTS) a.recent = [];
 
@@ -319,17 +386,19 @@ function checkAlerts(s) {
 
 // ---- Layout -----------------------------------------------------------------
 //
-// The layout ({ tiles, pins }) is kept by the agent and sent to every
-// open dashboard, so edits on the PC show on the tablet live. `tiles` lists the
-// tiles shown, in order; null means the default set. `pins` holds the pinned
-// tiles' spots for each orientation: { landscape: { cpu: { row, col, span } } }.
+// The agent keeps the saved layouts ({ active, layouts: { name: layout } }) and
+// sends them to every open dashboard, so edits on the PC show on the tablet
+// live. In a layout ({ tiles, pins }), `tiles` lists the tiles shown, in order;
+// null means the default set. `pins` holds the pinned tiles' spots for each
+// orientation: { landscape: { cpu: { row, col, span } } }.
 
 const TEMPLATES = new Map([...$("tiles").content.children].map((t) => [t.dataset.tile, t]));
 const DEFAULT_TILES = ["cpu", "gpu", "memory", "fps", "threads", "graphics", "drives", "network", "disk"];
 const sections = () => [...main.querySelectorAll("section.card")];
 const portrait = matchMedia("(orientation: portrait)");
 const orientation = () => (portrait.matches ? "portrait" : "landscape");
-let layout = { tiles: null, pins: {} };
+let layout = { tiles: null, pins: {} }; // the layout in use
+let saved = { active: "My layout", layouts: { "My layout": layout } };
 let editing = false;
 let saving = 0; // saves on their way to the agent
 
@@ -377,6 +446,9 @@ function applyLayout() {
 // in proportion so it is full, whatever is added, removed or moved. A tall
 // tile takes its columns in the row below too.
 function arrange() {
+  // A tile that needs T3 Code is hidden while it is not running, but stays in the layout.
+  for (const s of sections()) s.hidden = s.dataset.needs === "t3" && !t3;
+  const tiles = sections().filter((s) => !s.hidden);
   const total = portrait.matches ? 6 : 12;
   const pins = layout.pins[orientation()] ?? {};
   const rows = []; // { taken: a flag per column, weight }
@@ -400,7 +472,7 @@ function arrange() {
   };
 
   const flowing = [];
-  for (const s of sections()) {
+  for (const s of tiles) {
     const p = pins[s.dataset.tile];
     // A pin that no longer fits (another pin took its place) is ignored.
     const pinned = !!p && p.col + p.span <= total && clear(s, p.row, p.col, p.span);
@@ -453,7 +525,7 @@ function arrange() {
   // Rows with no tiles in them take no space.
   let n = 0;
   const gridRow = rows.map((r) => (r.weight ? ++n : 0));
-  for (const s of sections()) {
+  for (const s of tiles) {
     s.style.gridRow = `${gridRow[s.spot.row]} / span ${height(s)}`;
     s.style.gridColumn = `${s.spot.col + 1} / span ${s.spot.span}`;
   }
@@ -468,9 +540,59 @@ function saveLayout() {
   fetch("/layout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(layout),
+    body: JSON.stringify(saved),
   }).finally(() => saving--);
 }
+
+function useLayout(name) {
+  saved.active = name;
+  layout = saved.layouts[name];
+  applyLayout();
+}
+
+// The layouts panel: tap a layout to use it, or save a copy of the one in use.
+function openLayoutsPanel() {
+  const names = Object.keys(saved.layouts);
+  $("layouts-list").replaceChildren(...names.map((name) => {
+    const row = document.createElement("div");
+    row.className = "layout-row";
+    row.innerHTML = '<button class="btn use"><span></span><small></small></button><button class="btn delete">Delete</button>';
+    const [use, del] = row.children;
+    use.classList.toggle("active", name === saved.active);
+    use.firstChild.textContent = name;
+    const tiles = (saved.layouts[name].tiles ?? DEFAULT_TILES).filter((n) => TEMPLATES.has(n));
+    use.lastChild.textContent = (name === saved.active ? "In use · " : "") + tiles.map((n) => TEMPLATES.get(n).dataset.name).join(", ");
+    use.addEventListener("click", () => {
+      useLayout(name);
+      saveLayout();
+      openLayoutsPanel();
+    });
+    del.disabled = names.length === 1;
+    del.addEventListener("click", () => {
+      delete saved.layouts[name];
+      if (name === saved.active) useLayout(Object.keys(saved.layouts)[0]);
+      saveLayout();
+      openLayoutsPanel();
+    });
+    return row;
+  }));
+  let n = names.length + 1;
+  while (saved.layouts[`Layout ${n}`]) n++;
+  $("layouts-name").value = `Layout ${n}`;
+  $("layouts-panel").hidden = false;
+}
+
+$("layouts-new").addEventListener("submit", (e) => {
+  e.preventDefault();
+  let name = $("layouts-name").value.trim().slice(0, 40) || "Layout";
+  for (let i = 2; saved.layouts[name]; i++) name = `${$("layouts-name").value.trim().slice(0, 36)} ${i}`;
+  saved.layouts[name] = structuredClone({ tiles: sections().map((s) => s.dataset.tile), pins: layout.pins });
+  useLayout(name);
+  saveLayout();
+  openLayoutsPanel();
+});
+$("layouts-btn").addEventListener("click", openLayoutsPanel);
+$("layouts-close").addEventListener("click", () => ($("layouts-panel").hidden = true));
 
 function setEditing(on) {
   editing = on;
@@ -499,7 +621,7 @@ function openAddPanel() {
     tile.style.minHeight = size(Number(t.dataset.rows ?? 1), row); // rows grow to fit, as on the dashboard
     b.children[0].append(tile);
     b.children[1].textContent = t.dataset.name;
-    b.children[2].textContent = t.dataset.rows ? "Tall" : t.dataset.w === "6" ? "Wide" : "Small";
+    b.children[2].textContent = (t.dataset.rows ? "Tall" : t.dataset.w === "6" ? "Wide" : "Small") + (t.dataset.needs ? ", while T3 Code runs" : "");
     b.addEventListener("click", () => {
       main.append(makeTile(t.dataset.tile));
       closeAddPanel();
@@ -524,7 +646,8 @@ $("edit-btn").addEventListener("click", () => setEditing(!editing));
 $("add-btn").addEventListener("click", openAddPanel);
 $("add-close").addEventListener("click", closeAddPanel);
 $("reset-btn").addEventListener("click", () => {
-  layout = { ...layout, tiles: null, pins: {} };
+  layout.tiles = null;
+  layout.pins = {};
   applyLayout();
   saveLayout();
 });
@@ -591,7 +714,9 @@ function connect() {
     }
     connectedBefore = true;
     const info = JSON.parse(e.data);
-    layout = info.layout;
+    saved = info.layouts;
+    layout = saved.layouts[saved.active];
+    t3 = info.t3;
     applyLayout();
     setText("host", info.host);
     setText("cpu-model", info.cpuModel.replace(/\s+\d+-Core Processor$/, ""));
@@ -603,9 +728,16 @@ function connect() {
   source.addEventListener("layout", (e) => {
     // Keep this screen's drag, and skip an echo of an older save of its own.
     if (dragging || saving) return;
-    const next = JSON.parse(e.data);
-    layout = next;
+    saved = JSON.parse(e.data);
+    layout = saved.layouts[saved.active];
     applyLayout();
+    if (!$("layouts-panel").hidden) openLayoutsPanel();
+  });
+  source.addEventListener("t3", (e) => {
+    const wasRunning = !!t3;
+    t3 = JSON.parse(e.data);
+    if (!!t3 !== wasRunning) arrange();
+    render();
   });
   source.addEventListener("sample", (e) => {
     latest = JSON.parse(e.data);
