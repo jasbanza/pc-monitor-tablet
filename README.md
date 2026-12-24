@@ -2,11 +2,61 @@
 
 Turn a spare Android tablet into a live performance dashboard for your Windows PC. The tablet connects over its USB cable, so it needs no Wi-Fi and no network setup. The dashboard shows CPU, per-thread load, memory, the NVIDIA GPU, frame rate, disk, network and drive space, ten times a second.
 
-![The dashboard on the tablet](docs/dashboard.gif)
+## See it in action
+
+These recordings show the real dashboard with made-up data.
+
+### General work
+
+The everyday layout, with the **Top apps** tile as a small task manager.
+
+![General work: a build starts, and its process climbs to the top of the Top apps tile](docs/general-work.gif)
+
+### Agent mode
+
+While [T3 Code](#t3-code) runs, its tile takes the place of Top apps. It shows the coding-agent threads that wait on you, and how much is left of your AI usage limits.
+
+![Agent mode: T3 Code opens, and its tile shows waiting threads and usage limits](docs/agent-mode.gif)
+
+### Gaming
+
+When an app draws a high frame rate for 5 seconds, the dashboard takes it for a game and switches to your games layout. When the game closes, it switches back.
+
+![Gaming: a game starts, and the dashboard switches to the Gaming layout](docs/gaming.gif)
+
+### Games list
+
+Games are added to the list by themselves. If the agent takes another app for a game, tap **Not a game**, and it is never added again.
+
+![Games list: a video player is moved to the Not games list](docs/games-list.gif)
+
+### Layouts
+
+Save as many layouts as you like, and switch between them with a tap.
+
+![Layouts: switching between saved layouts](docs/layouts.gif)
+
+### Chart settings
+
+Choose how far back the network and disk charts go, and drag the handles to size their zones.
+
+![Chart settings: the time span changes to an hour, and the zones are resized](docs/chart-settings.gif)
+
+### Layout editor
+
+Drag, remove and add tiles, with a live preview of each tile. Every open dashboard changes with it.
+
+![Layout editor: a tile is moved, one is removed and one is added](docs/layout-editor.gif)
+
+### Portrait
+
+Turn the tablet, and the tiles arrange themselves for portrait.
+
+<img src="docs/portrait.png" alt="The dashboard in portrait" width="360">
 
 ## Features
 
-- Live charts of the last 30 seconds, ten samples a second, with a solid 3-second average over the raw samples.
+- Live charts of the last 30 seconds, ten samples a second, with a solid 3-second average over the raw samples. The network and disk charts also show the last 15 minutes, 30 minutes or hour, compressed.
 - CPU load and clock, with a bar for each thread and a dot that holds each thread's peak for 5 seconds.
 - GPU load, temperature, power, VRAM, clocks and each fan's speed in % and RPM, with fan icons that turn at the fan's speed.
 - Frame rate of the game you play, through Intel's PresentMon. Games are found by themselves, and the tile shows only while a game is open.
@@ -18,10 +68,6 @@ Turn a spare Android tablet into a live performance dashboard for your Windows P
 - A Top apps tile: the apps that use the most CPU, with their memory, like a small Task Manager. It shows while T3 Code is closed, so it can take the T3 Code tile's place.
 - The tablet's screen stays on while it charges, and the dashboard opens by itself when you plug the tablet in.
 - A tray icon on the PC shows the connection status.
-
-| Landscape | Portrait | Add a tile |
-|---|---|---|
-| ![Landscape](docs/tablet.png) | ![Portrait](docs/portrait.png) | ![Add a tile](docs/add-tile.png) |
 
 ## How it works
 
@@ -37,7 +83,7 @@ A small tray app (`tray/`) starts the agent, restarts it if it stops, and shows 
 - Windows 10 or 11.
 - [Node.js](https://nodejs.org/) on your `PATH`. It was tested with Node.js 24. The T3 Code tiles need Node.js 22.13 or later.
 - `adb` from the [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools), on your `PATH` or at `%LOCALAPPDATA%\Android\Sdk\platform-tools` (where Android Studio installs it).
-- An Android tablet with Android 8.0 or later and [USB debugging](https://developer.android.com/studio/debug/dev-options) turned on.
+- An Android tablet with Android 8.0 or later, [USB debugging](https://developer.android.com/studio/debug/dev-options) turned on, and an up-to-date Android System WebView (version 98 or later). The dashboard fits itself to the screen's size and shape. It was tested on one 8-inch Android 15 tablet. An iPad does not work, because the connection uses Android's `adb`.
 - To build the app: JDK 17 and the Android SDK (platform 35). [Android Studio](https://developer.android.com/studio) installs both.
 - Optional: an NVIDIA GPU for the GPU tiles, and PresentMon for the frame rate.
 
@@ -157,17 +203,38 @@ Tap **Layouts** at the top of the dashboard to see your saved layouts:
 - Tap **Delete** to delete a layout. You cannot delete the last one.
 - Under **While a game is open, use**, pick a layout for games. The dashboard switches to it while a game is open, and back to the layout in use when the game closes. To edit the games layout, open a game, or switch to the games layout for a moment.
 
-Edits always change the layout in use. The agent saves all the layouts in `agent/layout.json`.
+Edits always change the layout in use. The agent saves all the layouts, and the chart settings, in `agent/layout.json`.
 
 ## Update rate and highlights
 
-The dashboard updates ten times a second, and each chart shows the last 30 seconds. The agent sends each reading as soon as it reads the counters, so it skips no reading and sends none twice. GPU power is the driver's instant reading, not its 1-second average; the driver updates it about four times a second.
+The dashboard updates ten times a second, and each chart shows the last 30 seconds. The network and disk charts also show [the time before that](#the-network-and-disk-charts). The agent sends each reading as soon as it reads the counters, so it skips no reading and sends none twice. GPU power is the driver's instant reading, not its 1-second average; the driver updates it about four times a second.
 
 Three things keep the fast values readable without slowing them down:
 
 - Each chart draws the average of the last 3 seconds as a solid line, over the samples at 75% opacity in the same color. The memory chart has no average, and its scale is fixed at 0 to 100%. The other charts scale to the highest value in view.
 - A white dot on each CPU thread bar marks the thread's peak. It holds for 5 seconds or until a higher peak.
 - The busiest-thread %, the CPU clock, the network speeds and the disk Read, Write and Active values show the highest value of the last 300 ms.
+
+### The network and disk charts
+
+These charts have three zones, with the time compressed more the further back it goes. Tap **Charts** at the top of the dashboard to set them:
+
+- Under **Go back**, pick 15 minutes, 30 minutes or 1 hour.
+- Drag the two handles under the preview to set how much of the chart each zone takes. A compressed zone takes at least 10%, and the last 30 seconds take at least 20%.
+
+Below the handles, the panel shows the time that each zone covers and how much time one point stands for. That size follows from the zone's width: a wider zone gets finer points, from 5 seconds up to 5 minutes. With the starting widths, the zones are:
+
+| Go back | Left, 15% | Middle, 25% | Right, 60% |
+|---|---|---|---|
+| 15 minutes, the starting value | 5 to 15 minutes ago, 1 point = 30 s | 30 s to 5 minutes ago, 1 point = 10 s | Last 30 s, 1 point = 0.1 s |
+| 30 minutes | 5 to 30 minutes ago, 1 point = 1 min | 30 s to 5 minutes ago, 1 point = 10 s | Last 30 s, 1 point = 0.1 s |
+| 1 hour | 10 minutes to 1 hour ago, 1 point = 2 min | 30 s to 10 minutes ago, 1 point = 15 s | Last 30 s, 1 point = 0.1 s |
+
+In the two compressed zones, the fainter line is the highest value in each point's time, and the solid line is the average. These two zones share a scale of their own, with its highest value at the top, so that a big download 10 minutes ago does not flatten the last 30 seconds.
+
+The settings hold for both charts, in every layout and on every open dashboard. The agent always keeps the last hour in memory, so a longer span shows at once. The hour starts again when the agent restarts.
+
+### Highlights
 
 A value is over its limit when its average over the last 3 seconds is above that limit. The limits are:
 
@@ -180,11 +247,11 @@ While a value is over its limit, its tile gets an orange border, and the value, 
 
 ![Orange highlights](docs/highlights.png)
 
-*Test values that put several limits over at once: the GPU's load, temperature, power and VRAM, the busiest CPU thread, the download speed, and drive C:.*
+*Made-up values that put several limits over at once: the GPU's load, temperature, power and VRAM, the busiest CPU thread, the download speed, and drive C:.*
 
 The fan icons turn a small step with each sample, not in a smooth animation. The test tablet stalls for about 66 ms after each sample, so a smooth spin would stutter.
 
-On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dashboard uses about 125% of one core, out of eight. That is more than 100% because the work runs on several threads at once, each on its own core: the page, the WebView's GPU thread, which draws the charts, and Android's render thread.
+On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dashboard uses about 135% of one core, out of eight. That is more than 100% because the work runs on several threads at once, each on its own core: the page, the WebView's GPU thread, which draws the charts, and Android's render thread.
 
 ## Frame rate and games
 

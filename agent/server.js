@@ -381,6 +381,32 @@ function chartPoint(s) {
   };
 }
 
+// The network and disk charts also show the time before `history`, up to an
+// hour ago. It is kept in ticks of 5 seconds, each with its number and the mean
+// and peak of its samples; the dashboard merges them to the size it draws. The
+// 5 minutes past the hour keep the oldest point it draws whole.
+const TICK_SAMPLES = 50;
+const PAST_TICKS = (65 * 60) / 5;
+const past = [];
+let tickCount = 0;
+let leaving = []; // points that left `history` and do not fill a tick yet
+
+// Takes a point that left `history`.
+function keepPast(point) {
+  leaving.push(point);
+  if (leaving.length < TICK_SAMPLES) return;
+  const tick = { n: tickCount++ };
+  for (const key of ["rx", "tx", "read", "write"]) {
+    const values = leaving.map((p) => p[key]);
+    tick[key] = { mean: Math.round(values.reduce((a, b) => a + b) / values.length), peak: Math.round(Math.max(...values)) };
+  }
+  leaving = [];
+  past.push(tick);
+  if (past.length > PAST_TICKS) past.shift();
+  const msg = `event: past\ndata: ${JSON.stringify(tick)}\n\n`;
+  for (const res of clients) res.write(msg);
+}
+
 // One decimal is plenty, and it keeps the messages small.
 const round = (key, v) => (typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 10) / 10 : v);
 
@@ -389,7 +415,7 @@ function send() {
   const s = sample();
   s.point = chartPoint(s);
   history.push(s.point);
-  if (history.length > HISTORY) history.shift();
+  if (history.length > HISTORY) keepPast(history.shift());
   const msg = `event: sample\ndata: ${JSON.stringify(s, round)}\n\n`;
   for (const res of clients) res.write(msg);
 }
@@ -400,12 +426,14 @@ const LAYOUT_FILE = path.join(__dirname, "layout.json");
 // The saved layouts by name, the one in use, and the one to use while a game
 // is open (null: the one in use). In each layout, `tiles` lists the
 // dashboard's tiles in order (null means the default set), and `pins` holds
-// the pinned tiles' spots for each orientation.
-let layouts = { active: "My layout", game: null, layouts: { "My layout": { tiles: null, pins: {} } } };
+// the pinned tiles' spots for each orientation. `charts` says how the network
+// and disk charts show the past in every layout: how many minutes back they go,
+// and the widths of their two compressed zones in %.
+let layouts = { active: "My layout", game: null, charts: { minutes: 15, left: 15, middle: 25 }, layouts: { "My layout": { tiles: null, pins: {} } } };
 try {
   const saved = JSON.parse(fs.readFileSync(LAYOUT_FILE, "utf8"));
   // A file from before saved layouts holds a single layout.
-  layouts = saved.layouts ? saved : { active: "My layout", layouts: { "My layout": { tiles: saved.tiles ?? null, pins: saved.pins ?? {} } } };
+  layouts = { ...layouts, ...(saved.layouts ? saved : { layouts: { "My layout": { tiles: saved.tiles ?? null, pins: saved.pins ?? {} } } }) };
 } catch {
   // No saved layout yet: the default tiles.
 }
@@ -431,12 +459,14 @@ function saveLayouts(req, res) {
     const isMap = (o, valid) => o && typeof o === "object" && !Array.isArray(o) && Object.values(o).every(valid);
     const isSpot = (p) => ["row", "col", "span"].every((k) => Number.isInteger(p?.[k]) && p[k] >= 0 && p[k] < 50) && p.span > 0;
     const isLayout = (l) => isMap(l, () => true) && (l.tiles === null || names(l.tiles)) && isMap(l.pins, (m) => isMap(m, isSpot));
+    const isCharts = (c) => [15, 30, 60].includes(c?.minutes) && [c.left, c.middle].every((w) => Number.isInteger(w) && w >= 10) && c.left + c.middle <= 80;
     const keys = Object.keys(next?.layouts ?? {});
-    if (!isMap(next?.layouts, isLayout) || keys.length > 20 || !keys.every((k) => k.length && k.length <= 40) || !keys.includes(next.active) || !(next.game == null || keys.includes(next.game))) {
+    if (!isCharts(next?.charts) || !isMap(next?.layouts, isLayout) || keys.length > 20 || !keys.every((k) => k.length && k.length <= 40) || !keys.includes(next.active) || !(next.game == null || keys.includes(next.game))) {
       res.writeHead(400).end();
       return;
     }
-    layouts = { active: next.active, game: next.game ?? null, layouts: Object.fromEntries(keys.map((k) => [k, { tiles: next.layouts[k].tiles, pins: next.layouts[k].pins }])) };
+    const { minutes, left, middle } = next.charts;
+    layouts = { active: next.active, game: next.game ?? null, charts: { minutes, left, middle }, layouts: Object.fromEntries(keys.map((k) => [k, { tiles: next.layouts[k].tiles, pins: next.layouts[k].pins }])) };
     fs.writeFileSync(LAYOUT_FILE, JSON.stringify(layouts, null, 2));
     const msg = `event: layout\ndata: ${JSON.stringify(layouts)}\n\n`;
     for (const client of clients) client.write(msg);
@@ -606,7 +636,7 @@ const server = http.createServer((req, res) => {
       "Cache-Control": "no-store",
       Connection: "keep-alive",
     });
-    const info = { host: latest.host, cpuModel: latest.cpuModel, history, layouts, t3, games, tasks: topApps };
+    const info = { host: latest.host, cpuModel: latest.cpuModel, history, past, layouts, t3, games, tasks: topApps };
     res.write(`retry: 2000\nevent: hello\ndata: ${JSON.stringify(info, round)}\n\n`);
     clients.add(res);
     req.on("close", () => clients.delete(res));

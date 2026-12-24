@@ -72,6 +72,7 @@ body.offline main { opacity: 0.45; }
 }
 #add-btn, #reset-btn, .actions { display: none; }
 body.editing #add-btn, body.editing #reset-btn { display: inline-block; }
+body.editing #charts-btn, body.editing #games-btn { display: none; } /* room for the two above in portrait */
 body.editing #edit-btn { color: var(--page); background: var(--ink); }
 
 body.editing main .card { touch-action: none; cursor: grab; outline: 1px dashed var(--axis); }
@@ -133,8 +134,36 @@ body.editing .card.dormant::after {
 .layout-row .use.active { border-color: var(--s1); }
 .layout-row .use small { display: block; overflow: hidden; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
 .layout-row .delete:disabled { opacity: 0.4; }
+.panel-hint { margin-top: 8px; font-size: var(--small); color: var(--ink-2); }
+/* The charts panel: a live preview, and the handles between its zones below it */
+.charts-span { display: flex; align-items: center; gap: 0.8em; margin-top: 12px; font-size: var(--small); color: var(--ink-2); }
+.charts-span span { display: flex; gap: 8px; }
+.charts-span .btn { padding: 0.45em 1em; }
+.charts-span .active { color: var(--ink); border-color: var(--s1); }
+.charts-preview { display: grid; height: 150px; margin-top: 12px; }
+/* As wide as the preview's chart, inside its tile's border and padding */
+.zone-slider { position: relative; height: 32px; margin: 8px calc(clamp(10px, 1.6vw, 18px) + 1px) 0; }
+.zone-slider::before { content: ""; position: absolute; top: 14px; left: 0; right: 0; height: 4px; border-radius: 2px; background: var(--track); }
+/* Half a handle wider at each end, so that a handle's middle is at its value */
+.zone-slider input {
+  position: absolute;
+  left: -14px;
+  width: calc(100% + 28px);
+  height: 32px;
+  margin: 0;
+  background: none;
+  appearance: none;
+  pointer-events: none; /* only the handles: the two inputs lie on top of each other */
+}
+.zone-slider input::-webkit-slider-thumb { width: 28px; height: 28px; appearance: none; background: var(--ink); border: 8px solid var(--s1); border-radius: 50%; pointer-events: auto; }
+.zone-slider input::-moz-range-thumb { box-sizing: border-box; width: 28px; height: 28px; background: var(--ink); border: 8px solid var(--s1); border-radius: 50%; pointer-events: auto; }
+.charts-zones { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 10px; font-size: var(--small); color: var(--ink-2); }
+.charts-zones > :nth-child(2) { text-align: center; }
+.charts-zones > :nth-child(3) { text-align: right; }
+.charts-zones b { display: block; font-size: 1.4em; font-weight: 600; color: var(--ink); }
+.charts-zones span { display: block; }
+
 /* The games panel: the games found, then the apps that are not games, folded away */
-.games-hint { margin-top: 8px; font-size: var(--small); color: var(--ink-2); }
 .games-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: var(--small); color: var(--ink-2); }
 .game-row { display: flex; align-items: center; gap: 8px; color: var(--ink); }
 .game-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -260,17 +289,17 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
    tablet draws a line with opacity in a layer of its own, which costs it more. */
 .chart .line.raw { stroke-opacity: 0.75; }
 .chart .area { fill: var(--s1); fill-opacity: 0.12; }
-.ymax {
+.ymax, .ago {
   position: absolute;
-  top: 0;
-  right: 0;
-  transform: translateY(-50%);
-  padding-left: 0.4em;
   font-size: clamp(10px, 1.9vh, 13px);
   color: var(--ink-2);
   background: var(--surface);
   font-variant-numeric: tabular-nums;
 }
+
+.ymax { top: 0; right: 0; transform: translateY(-50%); padding-left: 0.4em; }
+.ymax.past { padding-right: 0.4em; }
+.ago { top: 100%; line-height: 1; background: none; } /* in the tile's bottom padding */
 
 /* Combined tiles: the summary on the left and the details on the right, or
    in a tall tile the details below the chart */

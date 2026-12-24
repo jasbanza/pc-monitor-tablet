@@ -21,6 +21,7 @@
       <button id="add-btn" class="btn">Add tile</button>
       <button id="reset-btn" class="btn">Reset layout</button>
       <button id="layouts-btn" class="btn">Layouts</button>
+      <button id="charts-btn" class="btn">Charts</button>
       <button id="games-btn" class="btn">Games</button>
       <button id="edit-btn" class="btn">Edit</button>
       <span id="status" class="status"><i></i><span id="status-text">Connecting</span></span>
@@ -244,10 +245,28 @@
     </div>
   </div>
 
+  <div id="charts-panel" class="panel" hidden>
+    <div class="sheet">
+      <h2>Network and disk charts <button id="charts-close" class="btn">Close</button></h2>
+      <div class="charts-span">Go back <span id="charts-span"><button class="btn" value="15">15 min</button><button class="btn" value="30">30 min</button><button class="btn" value="60">1 hour</button></span></div>
+      <div id="charts-preview" class="charts-preview"></div>
+      <div class="zone-slider">
+        <input id="zone-left" type="range" min="0" max="100" step="5" aria-label="Where the left zone ends">
+        <input id="zone-now" type="range" min="0" max="100" step="5" aria-label="Where the last 30 seconds start">
+      </div>
+      <div id="charts-zones" class="charts-zones">
+        <div><b></b><span></span><span></span></div>
+        <div><b></b><span></span><span></span></div>
+        <div><b></b><span></span><span></span></div>
+      </div>
+      <p class="panel-hint">Drag the handles to size the zones. A wider zone shows more detail.</p>
+    </div>
+  </div>
+
   <div id="games-panel" class="panel" hidden>
     <div class="sheet">
       <h2>Games <button id="games-close" class="btn">Close</button></h2>
-      <p class="games-hint">An app that draws 30 frames a second or more in the foreground for 5 seconds goes on this list by itself. The Frame rate tile shows while one of these games is open.</p>
+      <p class="panel-hint">An app that draws 30 frames a second or more in the foreground for 5 seconds goes on this list by itself. The Frame rate tile shows while one of these games is open.</p>
       <div id="games-list" class="games-list"></div>
       <details class="not-games">
         <summary>Not games (<span id="not-games-count">0</span>)</summary>

@@ -10,6 +10,7 @@ let t3 = null; // T3 Code's sessions and the AI usage limits; null while T3 Code
 let tasks = []; // the apps that use the most CPU: [{ name, cpu, mem }]
 let games = { games: [], notGames: [] }; // apps found to be games, and apps that are not
 let points = []; // chart values of the latest samples
+let past = []; // the network and disk values before `points`, in ticks of 5 seconds: { n, rx: { mean, peak }, ... }
 let lastSampleAt = Date.now();
 let source = null;
 let connectedBefore = false;
@@ -65,7 +66,59 @@ function movingAverage(values) {
 // has a fixed max, and labels the top line with that value. The baseline is
 // always zero. Each series' moving average is drawn solid over its samples,
 // which are fainter.
-function makeChart(el, { keys, label, area = false, max: fixedMax, average = true }) {
+//
+// A chart with a past shows the last 30 seconds on the right. Left of them the
+// time is compressed, in two zones set in the charts panel. A point's peak is
+// drawn like the samples and its mean like their average. The past has a scale
+// of its own, so that an old burst does not flatten the last 30 seconds.
+const LIVE = 30; // seconds
+const TICK = 5; // seconds in each tick from the agent
+const PAST_TICKS = (65 * 60) / TICK; // as many as the agent keeps
+const POINT_SIZES = [5, 10, 15, 20, 30, 60, 120, 300]; // seconds a point can stand for
+
+// The compressed zones, oldest first: `from` and `to` in seconds ago, `width`
+// in % of the chart, and `size`, the seconds in each point. That is the finest
+// size that gives a point at least 0.6% of the chart, so a wider zone shows
+// more detail.
+function pastZones() {
+  const { minutes, left, middle } = saved.charts;
+  const near = minutes === 60 ? 600 : 300;
+  return [[minutes * 60, near, left], [near, LIVE, middle]].map(([from, to, width]) => ({
+    from, to, width, size: POINT_SIZES.find((size) => (from - to) / size <= (width * 5) / 3),
+  }));
+}
+
+// The agent's ticks merged to the points of each zone, with `x` in % of the
+// chart. A point starts at a multiple of its size, not at the newest tick, so
+// that it keeps its shape while it moves left.
+let merged = {};
+function pastPoints() {
+  if (merged.past === past && merged.charts === saved.charts) return merged.points; // it changes only every 5 seconds
+  const [old, recent] = pastZones();
+  const last = past.at(-1)?.n;
+  const age = (n) => LIVE + (last - n) * TICK;
+  const endIn = (zone, n) => Math.min(n - (n % (zone.size / TICK)) + zone.size / TICK - 1, last);
+  const x = (a) => (a >= old.to
+    ? (old.width * (old.from - a)) / (old.from - old.to)
+    : old.width + (recent.width * (recent.from - a)) / (recent.from - recent.to));
+  const groups = new Map(); // the ticks of each point, by the number of its last tick
+  for (const tick of past) {
+    let end = endIn(old, tick.n);
+    if (age(end) < old.to) end = endIn(recent, tick.n); // only whole points move to the old zone
+    if (age(end) > old.from) continue;
+    if (!groups.has(end)) groups.set(end, []);
+    groups.get(end).push(tick);
+  }
+  const points = [...groups].map(([end, ticks]) => ({
+    x: x(age(end)),
+    mean: (key) => ticks.reduce((sum, t) => sum + t[key].mean, 0) / ticks.length,
+    peak: (key) => Math.max(...ticks.map((t) => t[key].peak)),
+  }));
+  merged = { past, charts: saved.charts, points };
+  return points;
+}
+
+function makeChart(el, { keys, label, area = false, max: fixedMax, average = true, hasPast = false }) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("viewBox", `0 0 ${N - 1} 100`);
   svg.setAttribute("preserveAspectRatio", "none");
@@ -89,19 +142,52 @@ function makeChart(el, { keys, label, area = false, max: fixedMax, average = tru
   const averages = average ? keys.map((_, i) => addLine(`line avg s${i + 1}`)) : [];
   el.append(svg);
 
-  const ymax = document.createElement("span");
-  ymax.className = "ymax";
-  el.append(ymax);
+  const addLabel = (className) => {
+    const span = document.createElement("span");
+    span.className = className;
+    return el.appendChild(span);
+  };
+  const ymax = addLabel("ymax");
 
+  const y = (v, max) => (100 - (v / max) * 100).toFixed(2);
+  let nowFrom = 0; // where the last 30 seconds start, in % of the width
+  const x = (i) => (nowFrom ? ((nowFrom / 100) * (N - 1) + i * (1 - nowFrom / 100)).toFixed(1) : i);
   // Newest sample at the right edge; a short history leaves the left empty.
   const path = (values, max) => {
     const off = N - values.length;
-    return values
-      .map((v, i) => `${i ? "L" : "M"}${off + i},${(100 - (v / max) * 100).toFixed(2)}`)
-      .join("");
+    return values.map((v, i) => `${i ? "L" : "M"}${x(off + i)},${y(v, max)}`).join("");
   };
 
+  let drawPast = () => {};
+  if (hasPast) {
+    const pastLines = keys.map((_, i) => [["peak", addLine(`line s${i + 1} raw`)], ["mean", addLine(`line avg s${i + 1}`)]]);
+    const pastMax = addLabel("ymax past");
+    const starts = [0, 1, 2].map(() => ({ ago: addLabel("ago"), line: addLine("gridline baseline") })); // of each zone
+    let drawn = null;
+    drawPast = () => {
+      const points = pastPoints();
+      if (points === drawn) return;
+      drawn = points;
+      const zones = pastZones();
+      nowFrom = zones[0].width + zones[1].width;
+      [[zones[0].from, 0], [zones[1].from, zones[0].width], [LIVE, nowFrom]].forEach(([seconds, at], i) => {
+        starts[i].ago.textContent = seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${seconds / 60}m` : `${seconds / 3600}h`;
+        starts[i].ago.style.left = `${at}%`;
+        starts[i].line.setAttribute("d", at ? `M${(at / 100) * (N - 1)},0V100` : "");
+      });
+      pastMax.style.right = `${100 - nowFrom}%`;
+      const max = Math.max(0, ...points.flatMap((p) => keys.map(p.peak))) || 1;
+      keys.forEach((key, k) => {
+        for (const [value, line] of pastLines[k]) {
+          line.setAttribute("d", points.map((p, i) => `${i ? "L" : "M"}${((p.x / 100) * (N - 1)).toFixed(1)},${y(p[value](key), max)}`).join(""));
+        }
+      });
+      writeText(pastMax, points.length ? label(max) : "");
+    };
+  }
+
   return (valueSets) => {
+    drawPast();
     const max = fixedMax ?? (Math.max(0, ...valueSets.flat()) || 1); // all zero: any scale works
     valueSets.forEach((values, i) => {
       lines[i].setAttribute("d", path(values, max));
@@ -121,8 +207,8 @@ const CHARTS = {
   gpu: { keys: ["gpu"], area: true, label: pctLabel },
   mem: { keys: ["mem"], area: true, label: pctLabel, max: 100, average: false },
   fps: { keys: ["fps"], area: true, label: (v) => `${Math.round(v)} fps` },
-  net: { keys: ["rx", "tx"], label: bits },
-  disk: { keys: ["read", "write"], label: bytes },
+  net: { keys: ["rx", "tx"], label: bits, hasPast: true },
+  disk: { keys: ["read", "write"], label: bytes, hasPast: true },
 };
 
 // ---- Rendering --------------------------------------------------------------
@@ -424,9 +510,10 @@ function checkAlerts(s) {
 
 // ---- Layout -----------------------------------------------------------------
 //
-// The agent keeps the saved layouts ({ active, game, layouts: { name: layout } })
-// and sends them to every open dashboard, so edits on the PC show on the
-// tablet live. `game` names the layout to show while a game is open, if any.
+// The agent keeps the saved layouts ({ active, game, charts, layouts: { name:
+// layout } }) and sends them to every open dashboard, so edits on the PC show on
+// the tablet live. `game` names the layout to show while a game is open, if any.
+// `charts` holds the settings of the charts panel, for every layout.
 // In a layout ({ tiles, pins }), `tiles` lists the tiles shown, in order; null
 // means the default set. `pins` holds the pinned tiles' spots for each
 // orientation: { landscape: { cpu: { row, col, span } } }.
@@ -437,7 +524,7 @@ const sections = () => [...main.querySelectorAll("section.card")];
 const portrait = matchMedia("(orientation: portrait)");
 const orientation = () => (portrait.matches ? "portrait" : "landscape");
 let layout = { tiles: null, pins: {} }; // the layout on screen
-let saved = { active: "My layout", game: null, layouts: { "My layout": layout } };
+let saved = { active: "My layout", game: null, charts: { minutes: 15, left: 15, middle: 25 }, layouts: { "My layout": layout } };
 let editing = false;
 let saving = 0; // saves on their way to the agent
 
@@ -587,6 +674,10 @@ function arrange() {
 
 function saveLayout() {
   layout.tiles = sections().map((s) => s.dataset.tile);
+  save();
+}
+
+function save() {
   saving++;
   fetch("/layout", {
     method: "POST",
@@ -665,6 +756,59 @@ $("layouts-game").addEventListener("change", (e) => {
 });
 $("layouts-btn").addEventListener("click", openLayoutsPanel);
 $("layouts-close").addEventListener("click", () => ($("layouts-panel").hidden = true));
+
+// The charts panel: how far back the network and disk charts go, and how much
+// of their width each zone takes, with a live preview above the two handles.
+const MIN_ZONE = 10; // the least width of a compressed zone, in %
+const MAX_PAST = 80; // the most the two take together
+
+const duration = (seconds) => (seconds < 60 ? `${seconds} s` : seconds < 3600 ? `${seconds / 60} min` : `${seconds / 3600} hour`);
+
+function renderZones() {
+  const { minutes, left, middle } = saved.charts;
+  for (const b of $("charts-span").children) b.classList.toggle("active", Number(b.value) === minutes);
+  $("zone-left").value = left;
+  $("zone-now").value = left + middle;
+  const rows = pastZones().map(({ from, to, width, size }) => [width, `${duration(to)} to ${duration(from)} ago`, `1 point = ${duration(size)}`]);
+  rows.push([100 - left - middle, `Last ${duration(LIVE)}`, "1 point = 0.1 s"]);
+  rows.forEach(([width, span, point], i) => {
+    const [b, spanText, pointText] = $("charts-zones").children[i].children;
+    writeText(b, `${width}%`);
+    writeText(spanText, span);
+    writeText(pointText, point);
+  });
+}
+
+function setCharts(change) {
+  saved.charts = { ...saved.charts, ...change };
+  renderZones();
+}
+
+$("charts-btn").addEventListener("click", () => {
+  $("charts-preview").replaceChildren(cloneTile("network"));
+  renderZones();
+  $("charts-panel").hidden = false;
+  render();
+});
+$("charts-close").addEventListener("click", () => {
+  $("charts-panel").hidden = true;
+  $("charts-preview").replaceChildren(); // stops render() from drawing it
+});
+$("charts-span").addEventListener("click", (e) => {
+  if (!e.target.value) return;
+  setCharts({ minutes: Number(e.target.value) });
+  save();
+});
+$("zone-left").addEventListener("input", (e) => {
+  const now = saved.charts.left + saved.charts.middle;
+  const left = Math.min(Math.max(Number(e.target.value), MIN_ZONE), now - MIN_ZONE);
+  setCharts({ left, middle: now - left });
+});
+$("zone-now").addEventListener("input", (e) => {
+  const { left } = saved.charts;
+  setCharts({ middle: Math.min(Math.max(Number(e.target.value), left + MIN_ZONE), MAX_PAST) - left });
+});
+for (const id of ["zone-left", "zone-now"]) $(id).addEventListener("change", save);
 
 function saveGames() {
   fetch("/games", {
@@ -831,6 +975,7 @@ function connect() {
     setText("host", info.host);
     setText("cpu-model", info.cpuModel.replace(/\s+\d+-Core Processor$/, ""));
     points = info.history.slice(-N);
+    past = info.past;
     lastSampleAt = Date.now();
     setLive(true);
     render();
@@ -840,6 +985,7 @@ function connect() {
     if (dragging || saving) return;
     saved = JSON.parse(e.data);
     showLayout();
+    renderZones();
     if (!$("layouts-panel").hidden) openLayoutsPanel();
   });
   source.addEventListener("t3", (e) => {
@@ -847,6 +993,9 @@ function connect() {
     t3 = JSON.parse(e.data);
     if (!!t3 !== wasRunning) arrange();
     render();
+  });
+  source.addEventListener("past", (e) => {
+    past = [...past, JSON.parse(e.data)].slice(-PAST_TICKS);
   });
   source.addEventListener("tasks", (e) => {
     tasks = JSON.parse(e.data);
