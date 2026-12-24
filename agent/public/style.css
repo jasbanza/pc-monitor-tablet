@@ -79,6 +79,19 @@ body.editing .card.dragging { outline: 2px solid var(--s1); cursor: grabbing; }
 body.editing .card.pinned { outline: 1px solid var(--s1); cursor: default; }
 body.editing .actions { position: absolute; right: 8px; bottom: 8px; z-index: 1; display: flex; gap: 6px; }
 .actions .btn { background: var(--surface); }
+/* While editing, a tile hidden for now shows dimmed, with when it shows */
+body.editing .card.dormant > :not(.actions) { opacity: 0.3; }
+body.editing .card.dormant::after {
+  content: attr(data-when);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--ink);
+  pointer-events: none;
+}
 
 /* The add panel: the tiles that are not on the dashboard */
 .panel {
@@ -120,6 +133,13 @@ body.editing .actions { position: absolute; right: 8px; bottom: 8px; z-index: 1;
 .layout-row .use.active { border-color: var(--s1); }
 .layout-row .use small { display: block; overflow: hidden; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
 .layout-row .delete:disabled { opacity: 0.4; }
+/* The games panel: the games found, then the apps that are not games, folded away */
+.games-hint { margin-top: 8px; font-size: var(--small); color: var(--ink-2); }
+.games-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; font-size: var(--small); color: var(--ink-2); }
+.game-row { display: flex; align-items: center; gap: 8px; color: var(--ink); }
+.game-row span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.not-games { margin-top: 16px; font-size: var(--small); color: var(--ink-2); }
+.not-games summary { cursor: pointer; }
 .layouts-new { display: flex; gap: 8px; margin-top: 14px; font-size: var(--small); }
 .layouts-new input {
   flex: 1;
@@ -331,7 +351,7 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
 /* Size containment: a long list is cut off at the tile's height, not making the tile taller */
 .sessions { flex: 1 1 0; min-height: 3.2em; justify-content: flex-start; gap: 0.45em; overflow: hidden; margin-top: 0.6em; contain: size; }
 /* In the wide tile, one line per provider: its windows side by side */
-.usage-compact .row { grid-template-columns: 4em minmax(0, 1fr); column-gap: 0.8em; align-items: center; }
+.usage-compact .row { grid-template-columns: auto minmax(0, 1fr); column-gap: 0.8em; align-items: center; }
 .usage-compact .row > span { overflow: hidden; text-overflow: ellipsis; }
 .usage-compact .windows { display: flex; gap: 0.8em; }
 .usage-compact .window { flex: 1; display: grid; grid-template-columns: auto auto; justify-content: space-between; row-gap: 3px; min-width: 0; }
@@ -344,3 +364,25 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
 .sessions .row span { color: var(--ink); }
 .sessions .row b { color: var(--ink-2); }
 .sessions .row.quiet span { color: var(--ink-2); }
+
+/* Top apps: each app's CPU and memory, cut off at the tile's height */
+.tasks { flex: 1 1 0; justify-content: flex-start; gap: 0.45em; overflow: hidden; margin-top: 0.6em; contain: size; }
+.tasks .row { grid-template-columns: minmax(0, 1fr) 4em 4.5em; column-gap: 0.8em; }
+.tasks .row span { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.tasks .row b { text-align: right; }
+
+/* The pace mark on a usage bar: what is left of the window's time. It stands
+   out above and below the bar, so the bar may not clip it. */
+.usage .meter, .usage-compact .meter { position: relative; overflow: visible; }
+.pace {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+  border-radius: 1px;
+  transform: translateX(-50%);
+}
+
+/* Provider logos in the usage tiles, in the grey of the labels */
+.logo { width: 1.2em; height: 1.2em; vertical-align: -0.25em; fill: var(--ink-2); }

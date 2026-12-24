@@ -4,8 +4,9 @@
 # Downloaded separately (see the README)
 tools/presentmon/
 
-# Your saved dashboard layout
+# Your saved dashboard layouts and games list
 agent/layout.json
+agent/games.json
 
 # Android build output and local settings
 android/local.properties

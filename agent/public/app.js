@@ -7,6 +7,8 @@ const setText = (id, text) => writeText($(id), text);
 
 let latest = null; // the newest sample
 let t3 = null; // T3 Code's sessions and the AI usage limits; null while T3 Code is not running
+let tasks = []; // the apps that use the most CPU: [{ name, cpu, mem }]
+let games = { games: [], notGames: [] }; // apps found to be games, and apps that are not
 let points = []; // chart values of the latest samples
 let lastSampleAt = Date.now();
 let source = null;
@@ -246,6 +248,18 @@ function rowsFor(box, n, html, className = "row") {
   return [...box.children];
 }
 
+// Providers with a logo in index.html; others show their name.
+const LOGOS = { Claude: "claude", Codex: "openai", Gemini: "gemini" };
+
+// A provider's logo, or its name, and then `suffix`. Written only when it changes.
+function setProvider(el, provider, suffix = "") {
+  if (el.dataset.key === provider + suffix) return;
+  el.dataset.key = provider + suffix;
+  const logo = LOGOS[provider];
+  if (logo) el.innerHTML = `<svg class="logo" role="img" aria-label="${provider}"><use href="#logo-${logo}"/></svg>${suffix}`;
+  else el.textContent = provider + suffix;
+}
+
 // The threads waiting on you, then the ones working, and each usage window.
 function renderT3() {
   if (!t3) return;
@@ -263,13 +277,22 @@ function renderT3() {
       row.classList.toggle("quiet", quiet);
     });
   }
+  // Each usage bar shows what is left of its limit, so it runs down as it is used.
+  // Its white pace mark shows what is left of the window's time: a bar that ends
+  // to the right of the mark is being used more slowly than the window passes.
+  const left = (u) => Math.max(0, 100 - u.percent);
+  const pace = (mark, u) => {
+    mark.hidden = u.resetsMin == null || !u.windowMin;
+    mark.style.left = `${Math.min(100, (u.resetsMin / u.windowMin) * 100)}%`;
+  };
   for (const box of all("[data-usage]")) {
-    rowsFor(box, usage.length, '<span></span><b></b><div class="meter"><i></i></div>').forEach((row, i) => {
+    rowsFor(box, usage.length, '<span></span><b></b><div class="meter"><i></i><span class="pace"></span></div>').forEach((row, i) => {
       const u = usage[i];
       const [name, value, bar] = row.children;
-      writeText(name, u.name);
-      writeText(value, u.resetsMin == null ? `${u.percent}%` : `${u.percent}% · ${until(u.resetsMin)}`);
-      bar.firstChild.style.width = `${Math.min(u.percent, 100)}%`;
+      setProvider(name, u.provider, ` ${u.span}`);
+      writeText(value, u.resetsMin == null ? `${left(u)}%` : `${left(u)}% · ${until(u.resetsMin)}`);
+      bar.firstChild.style.width = `${left(u)}%`;
+      pace(bar.lastChild, u);
       value.classList.toggle("over", u.percent > 90);
       bar.firstChild.classList.toggle("over", u.percent > 90);
     });
@@ -280,16 +303,30 @@ function renderT3() {
   for (const box of all("[data-usage-compact]")) {
     rowsFor(box, providers.size, '<span></span><div class="windows"></div>').forEach((row, i) => {
       const [provider, windows] = [...providers][i];
-      writeText(row.firstChild, provider);
-      rowsFor(row.lastChild, windows.length, '<em></em><div class="meter"><i></i></div><b></b>', "window").forEach((el, j) => {
+      setProvider(row.firstChild, provider);
+      rowsFor(row.lastChild, windows.length, '<em></em><div class="meter"><i></i><span class="pace"></span></div><b></b>', "window").forEach((el, j) => {
         const u = windows[j];
         const [span, bar, value] = el.children;
         writeText(span, u.span);
-        writeText(value, `${u.percent}%`);
-        bar.firstChild.style.width = `${Math.min(u.percent, 100)}%`;
+        writeText(value, `${left(u)}%`);
+        bar.firstChild.style.width = `${left(u)}%`;
+        pace(bar.lastChild, u);
         value.classList.toggle("over", u.percent > 90);
         bar.firstChild.classList.toggle("over", u.percent > 90);
       });
+    });
+  }
+}
+
+// The busiest apps, with their CPU and memory.
+function renderTasks() {
+  for (const box of all("[data-tasks]")) {
+    rowsFor(box, tasks.length, "<span></span><b></b><b></b>").forEach((row, i) => {
+      const { name, cpu, mem } = tasks[i];
+      const [label, cpuText, memText] = row.children;
+      writeText(label, name);
+      writeText(cpuText, pctLabel(cpu));
+      writeText(memText, mem < GB ? `${Math.round(mem / 2 ** 20)} MB` : `${(mem / GB).toFixed(1)} GB`);
     });
   }
 }
@@ -310,7 +347,7 @@ function render() {
 
   const f = s.fps;
   show("fps-v", f?.value ?? "–");
-  show("fps-d", f?.blocked ? "Sign out and in to enable" : f?.app ?? "No app is drawing frames");
+  show("fps-d", f?.blocked ? "Sign out and in to enable" : f?.app ?? "No game is open");
 
   const g = s.gpu;
   if (g) {
@@ -340,6 +377,7 @@ function render() {
   renderFans(g);
   renderDrives(s.drives);
   renderT3();
+  renderTasks();
 
   for (const el of all("[data-chart]")) {
     el.draw(CHARTS[el.dataset.chart].keys.map((key) => points.map((p) => p[key])));
@@ -402,6 +440,15 @@ let saved = { active: "My layout", layouts: { "My layout": layout } };
 let editing = false;
 let saving = 0; // saves on their way to the agent
 
+// Tiles that show only at some times. They stay in the layout while hidden,
+// and show dimmed while editing, so that they can still be moved or removed.
+const NEEDS = {
+  t3: { met: () => !!t3, when: "while T3 Code runs" },
+  "no-t3": { met: () => !t3, when: "while T3 Code is closed" },
+  game: { met: () => !!latest?.fps, when: "while a game is open" },
+};
+const dormant = (s) => !!s.dataset.needs && !NEEDS[s.dataset.needs].met();
+
 // A copy of a tile's template, with its charts and the alerts for its values.
 function cloneTile(name) {
   const tile = TEMPLATES.get(name).cloneNode(true);
@@ -415,6 +462,7 @@ function makeTile(name) {
   const actions = document.createElement("div");
   actions.className = "actions";
   actions.innerHTML = '<button class="btn pin">Pin</button><button class="btn remove">Remove</button>';
+  if (tile.dataset.needs) tile.dataset.when = `Shows ${NEEDS[tile.dataset.needs].when}`;
   actions.firstChild.addEventListener("click", () => {
     const pins = (layout.pins[orientation()] ??= {});
     if (tile.classList.contains("pinned")) delete pins[name];
@@ -446,8 +494,10 @@ function applyLayout() {
 // in proportion so it is full, whatever is added, removed or moved. A tall
 // tile takes its columns in the row below too.
 function arrange() {
-  // A tile that needs T3 Code is hidden while it is not running, but stays in the layout.
-  for (const s of sections()) s.hidden = s.dataset.needs === "t3" && !t3;
+  for (const s of sections()) {
+    s.classList.toggle("dormant", dormant(s));
+    s.hidden = dormant(s) && !editing;
+  }
   const tiles = sections().filter((s) => !s.hidden);
   const total = portrait.matches ? 6 : 12;
   const pins = layout.pins[orientation()] ?? {};
@@ -594,11 +644,48 @@ $("layouts-new").addEventListener("submit", (e) => {
 $("layouts-btn").addEventListener("click", openLayoutsPanel);
 $("layouts-close").addEventListener("click", () => ($("layouts-panel").hidden = true));
 
+function saveGames() {
+  fetch("/games", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(games),
+  });
+}
+
+// The games panel: the games found, each with a button for an app taken for a
+// game by mistake. Folded away below them, the apps that are not games.
+function openGamesPanel() {
+  const byName = (list) => [...list].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  const row = (name, label, from, to) => {
+    const el = document.createElement("div");
+    el.className = "game-row";
+    el.innerHTML = '<span></span><button class="btn"></button>';
+    el.firstChild.textContent = name;
+    el.lastChild.textContent = label;
+    el.lastChild.addEventListener("click", () => {
+      games = { ...games, [from]: games[from].filter((n) => n !== name), [to]: [...games[to], name] };
+      saveGames();
+      openGamesPanel();
+    });
+    return el;
+  };
+  $("games-list").replaceChildren(...byName(games.games).map((n) => row(n, "Not a game", "games", "notGames")));
+  if (!games.games.length) $("games-list").textContent = "No games yet. Play one for 5 seconds and it shows up here.";
+  $("not-games-list").replaceChildren(...byName(games.notGames).map((n) => row(n, "Is a game", "notGames", "games")));
+  setText("not-games-count", games.notGames.length);
+  $("games-panel").hidden = false;
+}
+
+$("games-btn").addEventListener("click", openGamesPanel);
+$("games-close").addEventListener("click", () => ($("games-panel").hidden = true));
+
 function setEditing(on) {
   editing = on;
   document.body.classList.toggle("editing", on);
   setText("edit-btn", on ? "Done" : "Edit");
   if (!on) closeAddPanel();
+  arrange();
+  render();
 }
 
 // The add panel lists the tiles that are not on the dashboard, each with a
@@ -621,7 +708,7 @@ function openAddPanel() {
     tile.style.minHeight = size(Number(t.dataset.rows ?? 1), row); // rows grow to fit, as on the dashboard
     b.children[0].append(tile);
     b.children[1].textContent = t.dataset.name;
-    b.children[2].textContent = (t.dataset.rows ? "Tall" : t.dataset.w === "6" ? "Wide" : "Small") + (t.dataset.needs ? ", while T3 Code runs" : "");
+    b.children[2].textContent = (t.dataset.rows ? "Tall" : t.dataset.w === "6" ? "Wide" : "Small") + (t.dataset.needs ? `, ${NEEDS[t.dataset.needs].when}` : "");
     b.addEventListener("click", () => {
       main.append(makeTile(t.dataset.tile));
       closeAddPanel();
@@ -717,6 +804,8 @@ function connect() {
     saved = info.layouts;
     layout = saved.layouts[saved.active];
     t3 = info.t3;
+    games = info.games;
+    tasks = info.tasks;
     applyLayout();
     setText("host", info.host);
     setText("cpu-model", info.cpuModel.replace(/\s+\d+-Core Processor$/, ""));
@@ -739,8 +828,17 @@ function connect() {
     if (!!t3 !== wasRunning) arrange();
     render();
   });
+  source.addEventListener("tasks", (e) => {
+    tasks = JSON.parse(e.data);
+  });
+  source.addEventListener("games", (e) => {
+    games = JSON.parse(e.data);
+    if (!$("games-panel").hidden) openGamesPanel();
+  });
   source.addEventListener("sample", (e) => {
+    const hadGame = !!latest?.fps;
     latest = JSON.parse(e.data);
+    if (!!latest.fps !== hadGame) arrange();
     points.push(latest.point);
     checkAlerts(latest);
     if (points.length > N) points.shift();

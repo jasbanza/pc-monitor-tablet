@@ -176,8 +176,8 @@ function startNvidiaSmi() {
 // ---- Frame rate, via PresentMon and the foreground window ------------------
 //
 // PresentMon reports every frame each app presents. The FPS shown is that of
-// the foreground app, or of the busiest app when the foreground app draws
-// nothing. PresentMon needs admin rights or the "Performance Log Users" group.
+// the open game (see Games below). PresentMon needs admin rights or the
+// "Performance Log Users" group.
 
 const PRESENTMON = path.join(__dirname, "..", "tools", "presentmon", "PresentMon.exe");
 const ACCESS_DENIED = 6; // PresentMon's exit code when it may not start a trace
@@ -228,25 +228,122 @@ function startForegroundWatch() {
   return child;
 }
 
-// Frames in the last second of each app's own timeline. Counting by the frame
+const appName = (app) => app.name.replace(/\.exe$/i, "");
+
+// Frames in the last second of the app's own timeline. Counting by the frame
 // timestamps keeps the rate steady even when PresentMon's output arrives in bursts.
+function fpsOf(app) {
+  const cutoff = app.times.at(-1) - 1000;
+  while (app.times[0] <= cutoff) app.times.shift();
+  return app.times.length;
+}
+
+// The frame rate of the open game: the one in the foreground, or else the one
+// that draws the most frames. A game that draws nothing, as when it is
+// minimized, shows 0. Null when no game is open.
 function currentFps() {
   if (fpsBlocked) return { blocked: true };
+  const now = Date.now();
+  for (const [key, app] of apps) if (now - app.seenAt > 2000) apps.delete(key);
   let best = null;
-  for (const [key, app] of apps) {
-    if (Date.now() - app.seenAt > 2000) {
-      apps.delete(key);
-      continue;
-    }
-    const cutoff = app.times.at(-1) - 1000;
-    while (app.times[0] <= cutoff) app.times.shift();
-    const fps = app.times.length;
-    const isForeground = app.pid === foregroundPid;
-    if (!best || (isForeground && !best.isForeground) || (isForeground === best.isForeground && fps > best.value)) {
-      best = { value: fps, app: app.name.replace(/\.exe$/i, ""), isForeground };
+  for (const name of games.games) {
+    const drawing = [...apps.values()].filter((a) => appName(a).toLowerCase() === name.toLowerCase());
+    if (!drawing.length && !runningApps.has(name.toLowerCase())) continue;
+    const value = Math.max(0, ...drawing.map(fpsOf));
+    const isForeground = drawing.some((a) => a.pid === foregroundPid);
+    if (!best || (isForeground && !best.isForeground) || (isForeground === best.isForeground && value > best.value)) {
+      best = { value, app: name, isForeground };
     }
   }
   return best && { value: best.value, app: best.app };
+}
+
+// ---- Running apps, via tasks.exe -------------------------------------------
+//
+// tasks.exe (Tasks.cs) reports every running app's CPU and memory once a
+// second. The Top apps tile shows the busiest, and the names tell which games
+// are open.
+
+const TOP_APPS = 8;
+let runningApps = new Map(); // lowercase name -> { name, cpu: smoothed %, mem: bytes }
+let topApps = [];
+
+function startTasks() {
+  const child = spawn(path.join(__dirname, "tasks.exe"), ["1000"], { windowsHide: true });
+  readline.createInterface({ input: child.stdout }).on("line", (line) => {
+    const next = new Map();
+    for (const [name, cpu, mem] of JSON.parse(line)) {
+      const before = runningApps.get(name.toLowerCase());
+      // Smoothed over a few seconds, so the list keeps its order long enough to read.
+      next.set(name.toLowerCase(), { name, cpu: before ? before.cpu * 0.6 + cpu * 0.4 : cpu, mem });
+    }
+    runningApps = next;
+    topApps = [...next.values()].sort((a, b) => b.cpu - a.cpu || b.mem - a.mem).slice(0, TOP_APPS);
+    const msg = `event: tasks\ndata: ${JSON.stringify(topApps, round)}\n\n`;
+    for (const client of clients) client.write(msg);
+  });
+  child.on("close", () => { runningApps = new Map(); });
+  return child;
+}
+
+// ---- Games -------------------------------------------------------------------
+//
+// An app that draws at least 30 frames a second in the foreground for 5
+// seconds in a row goes on the games list by itself. The Frame rate tile shows
+// only games, so it hides while no game is open. A game counts as open while a
+// process of its name runs. An app taken for a game by mistake goes on the
+// "Not games" list, which starts with apps that draw fast but are not games.
+
+const GAMES_FILE = path.join(__dirname, "games.json");
+const GAME_FPS = 30;
+const GAME_MS = 5000;
+let games = {
+  games: [],
+  notGames: [
+    "brave", "chrome", "Claude", "Code", "Cursor", "Discord", "EpicGamesLauncher", "explorer", "firefox", "msedge",
+    "ms-teams", "obs64", "opera", "Slack", "Spotify", "steamwebhelper", "T3 Code (Beta)", "vivaldi", "vlc",
+  ],
+};
+try {
+  games = JSON.parse(fs.readFileSync(GAMES_FILE, "utf8"));
+} catch {
+  // No game found yet.
+}
+
+const listed = (list, name) => list.some((n) => n.toLowerCase() === name.toLowerCase());
+let candidate = null; // { name, since }: the foreground app that may be a game
+
+function setGames(next) {
+  games = next;
+  fs.writeFileSync(GAMES_FILE, JSON.stringify(games, null, 2));
+  const msg = `event: games\ndata: ${JSON.stringify(games)}\n\n`;
+  for (const client of clients) client.write(msg);
+}
+
+// Once a second.
+function detectGames() {
+  const now = Date.now();
+  const app = [...apps.values()].find((a) => a.pid === foregroundPid && now - a.seenAt < 1000);
+  const name = app && appName(app);
+  if (!app || fpsOf(app) < GAME_FPS || listed(games.games, name) || listed(games.notGames, name)) candidate = null;
+  else if (candidate?.name !== name) candidate = { name, since: now };
+  else if (now - candidate.since >= GAME_MS) {
+    console.log(`[games] ${name} is a game`);
+    setGames({ ...games, games: [...games.games, name] });
+    candidate = null;
+  }
+}
+
+function saveGames(req, res) {
+  readJson(req, (next) => {
+    const names = (a) => Array.isArray(a) && a.length <= 500 && a.every((x) => typeof x === "string" && x.length && x.length <= 260);
+    if (!names(next?.games) || !names(next?.notGames)) {
+      res.writeHead(400).end();
+      return;
+    }
+    setGames({ games: next.games, notGames: next.notGames });
+    res.writeHead(204).end();
+  });
 }
 
 // ---- Sampling loop and history -------------------------------------------
@@ -312,16 +409,23 @@ try {
   // No saved layout yet: the default tiles.
 }
 
-function saveLayouts(req, res) {
+// Calls `handle` with the request's JSON body, or null if it is not JSON.
+function readJson(req, handle) {
   let body = "";
   req.on("data", (chunk) => { body += chunk; });
   req.on("end", () => {
-    let next;
+    let json;
     try {
-      next = JSON.parse(body);
+      json = JSON.parse(body);
     } catch {
-      next = null;
+      json = null;
     }
+    handle(json);
+  });
+}
+
+function saveLayouts(req, res) {
+  readJson(req, (next) => {
     const names = (a) => Array.isArray(a) && a.length < 50 && a.every((x) => typeof x === "string");
     const isMap = (o, valid) => o && typeof o === "object" && !Array.isArray(o) && Object.values(o).every(valid);
     const isSpot = (p) => ["row", "col", "span"].every((k) => Number.isInteger(p?.[k]) && p[k] >= 0 && p[k] < 50) && p.span > 0;
@@ -415,6 +519,7 @@ function readUsage(now) {
         provider: group,
         span,
         name: `${group} ${span}`,
+        windowMin: mins ?? null,
         percent: Math.round(w.usedPercent),
         resetsMin: w.resetsAt ? Math.max(0, Math.round((Date.parse(w.resetsAt) - now) / 60000)) : null,
       });
@@ -483,6 +588,11 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === "/games" && req.method === "POST") {
+    saveGames(req, res);
+    return;
+  }
+
   if (url.pathname === "/reconnect" && req.method === "POST") {
     reconnect();
     res.writeHead(204).end();
@@ -495,7 +605,7 @@ const server = http.createServer((req, res) => {
       "Cache-Control": "no-store",
       Connection: "keep-alive",
     });
-    const info = { host: latest.host, cpuModel: latest.cpuModel, history, layouts, t3 };
+    const info = { host: latest.host, cpuModel: latest.cpuModel, history, layouts, t3, games, tasks: topApps };
     res.write(`retry: 2000\nevent: hello\ndata: ${JSON.stringify(info, round)}\n\n`);
     clients.add(res);
     req.on("close", () => clients.delete(res));
@@ -621,6 +731,8 @@ keepRunning("nvidia-smi", startNvidiaSmi);
 keepRunning("PresentMon", startPresentMon, (code) => (code === ACCESS_DENIED ? 60000 : 3000));
 keepRunning("foreground", startForegroundWatch);
 keepRunning("gpufans", startGpuFans, (code) => (code === 1 ? 60000 : 3000)); // 1: no NVIDIA driver
+keepRunning("tasks", startTasks);
+setInterval(detectGames, 1000);
 syncAdb();
 setInterval(syncAdb, 3000);
 pollT3();

@@ -9,12 +9,13 @@ Turn a spare Android tablet into a live performance dashboard for your Windows P
 - Live charts of the last 30 seconds, ten samples a second, with a solid 3-second average over the raw samples.
 - CPU load and clock, with a bar for each thread and a dot that holds each thread's peak for 5 seconds.
 - GPU load, temperature, power, VRAM, clocks and each fan's speed in % and RPM, with fan icons that turn at the fan's speed.
-- Frame rate of the game or app in the foreground, through Intel's PresentMon.
+- Frame rate of the game you play, through Intel's PresentMon. Games are found by themselves, and the tile shows only while a game is open.
 - Disk read, write and active time, network speeds, and the space on each drive.
 - Orange highlights on any value that stays over its limit, such as a percentage over 90%.
 - A layout editor: drag, add, remove and pin tiles, on the tablet or in a browser on the PC. Pins are kept separately for landscape and portrait.
 - Saved layouts: keep several named layouts and switch between them.
 - Optional T3 Code tiles: the coding-agent threads waiting on you and your AI usage limits, shown while T3 Code runs.
+- A Top apps tile: the apps that use the most CPU, with their memory, like a small Task Manager. It shows while T3 Code is closed, so it can take the T3 Code tile's place.
 - The tablet's screen stays on while it charges, and the dashboard opens by itself when you plug the tablet in.
 - A tray icon on the PC shows the connection status.
 
@@ -52,10 +53,11 @@ cd pc-monitor-tablet
 .\tray\build.cmd
 ```
 
-`build.cmd` uses the C# compiler that ships with Windows, so it needs no other tools. It builds the tray app and three helpers for the agent:
+`build.cmd` uses the C# compiler that ships with Windows, so it needs no other tools. It builds the tray app and four helpers for the agent:
 
 - `agent\sampler.exe` reads the Windows performance counters.
 - `agent\foreground.exe` reports which app is in the foreground.
+- `agent\tasks.exe` reports each running app's CPU and memory.
 - `agent\gpufans.exe` reads each GPU fan's speed in RPM, which `nvidia-smi` does not report.
 
 ### 2. Add PresentMon for the frame rate (optional)
@@ -75,7 +77,7 @@ Add-LocalGroupMember -SID 'S-1-5-32-559' -Member "$env:USERDOMAIN\$env:USERNAME"
 
 If the administrator window runs as a different account, put your own account name after `-Member`. Sign out of Windows and back in for the group to take effect. Until then, the tile shows "Sign out and in to enable".
 
-Without PresentMon, the Frame rate tile shows no frame rate. You can remove it from the layout.
+Without PresentMon, the agent finds no games, so the Frame rate tile stays hidden.
 
 ### 3. Build and install the app on the tablet
 
@@ -139,8 +141,10 @@ Tap **Edit** at the top of the dashboard, or choose **Edit layout** in the tray 
 - Drag a tile onto another to move it.
 - Tap **Pin** on a tile to fix it where it is, at its current width. The other tiles flow and stretch around pinned tiles. You cannot drag a pinned tile; tap **Unpin** to free it. A pin holds only in the orientation you made it in, because landscape and portrait use different grids.
 - Tap **Remove** on a tile to take it off the dashboard.
-- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code).
+- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code). **Top apps** shows the busiest apps, and it shows only while T3 Code is closed.
 - Tap **Reset layout** to restore the default tiles and remove all pins.
+
+Some tiles show only at some times: Frame rate while a game is open, the T3 Code tiles while T3 Code runs, and Top apps while T3 Code is closed. A hidden tile stays in the layout, and the other tiles close the gap. In edit mode, hidden tiles show dimmed, with a note that says when they show, so that you can still move or remove them. To have Top apps take the T3 Code tile's place, put it right after the T3 Code tile.
 
 Every open dashboard updates as you edit, so you can edit on the PC and watch the tablet change. When there are more tiles than fit, the dashboard scrolls.
 
@@ -166,7 +170,8 @@ Three things keep the fast values readable without slowing them down:
 
 A value is over its limit when its average over the last 3 seconds is above that limit. The limits are:
 
-- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans, disk Active and AI usage.
+- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans and disk Active.
+- Less than 10% left of an AI usage limit.
 - 65 °C for GPU temperature.
 - 100 Mbps for network speed, down or up.
 
@@ -180,16 +185,25 @@ The fan icons turn a small step with each sample, not in a smooth animation. The
 
 On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dashboard uses about 125% of one core, out of eight. That is more than 100% because the work runs on several threads at once, each on its own core: the page, the WebView's GPU thread, which draws the charts, and Android's render thread.
 
-## Frame rate
+## Frame rate and games
 
-The **Frame rate** tile shows the FPS of the app in the foreground, with its name. When that app draws nothing, the tile shows the app that draws the most frames. The FPS is the number of frames the app presented in the last second.
+The **Frame rate** tile shows the FPS of the game you play, with its name. The FPS is the number of frames the game presented in the last second. The tile shows only while a game is open, because the frame rate of other apps tells you little.
+
+The agent finds games by itself. When an app in the foreground draws 30 frames a second or more for 5 seconds in a row, the agent puts it on the games list. A game counts as open while any process of its name runs, so the tile stays when you switch away from the game. It then shows 0 fps if the game stops drawing. When two games are open, the tile shows the one in the foreground.
+
+Tap **Games** at the top of the dashboard to see the list:
+
+- Tap **Not a game** next to an app that the agent took for a game by mistake, such as a video player. It moves to the **Not games** list, folded away below the games, and the agent does not add it again.
+- Open **Not games** and tap **Is a game** to move an app back.
+
+The Not games list starts with apps that often draw fast but are not games, such as web browsers, Discord, Steam's overlay and T3 Code. The agent saves both lists in `agent/games.json`.
 
 ## T3 Code
 
 If you use T3 Code, a desktop app for AI coding agents, three tiles show what needs you:
 
 - **T3 Code** shows how many threads are waiting on you, with their titles, and then the threads that are working.
-- **AI usage** shows how much of each provider's usage limits you have used, for example Claude's 5-hour and 7-day limits, with the time until each resets.
+- **AI usage** shows how much is left of each provider's usage limits, for example Claude's 5-hour and 7-day limits, with the time until each resets. Each bar starts full and runs down as you use the limit. A white mark on the bar shows how much of the window's time is left: when the bar ends to the right of the mark, you are using the limit more slowly than the window passes. Claude, Codex and Gemini show their logos instead of their names.
 - **T3 Code with AI usage** shows both in one wide tile, with one line for each provider and no reset times.
 
 A thread waits on you when its agent asks you a question, or when its latest run ended (Done, Failed or Stopped) after you last opened the thread. Settled, snoozed and archived threads are left out, and so are subagent threads, because their parent thread reports them.
@@ -220,6 +234,7 @@ The tray icon's tooltip says what is wrong.
 - CPU temperature is not shown. Windows does not expose a real CPU temperature without a kernel driver such as LibreHardwareMonitor's.
 - GPU figures come from `nvidia-smi` and the NVIDIA driver, so the dashboard shows only NVIDIA cards. The card's maker (for example ASUS) comes from its PCI subsystem ID.
 - `android/gradle/wrapper/gradle-wrapper.jar` is the standard Gradle wrapper, which downloads Gradle for the build.
+- The provider logos come from [Simple Icons](https://simpleicons.org/) (CC0). Each logo is a trademark of its owner.
 
 ## License
 
