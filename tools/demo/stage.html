@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #000; color: #fff; font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  iframe { display: block; width: 960px; height: 600px; border: 0; }
+  #caption { height: 44px; display: grid; place-items: center; font-size: 19px; font-weight: 500; }
+  #card { position: fixed; inset: 0; display: none; align-content: center; justify-items: center; gap: 14px; background: #000; text-align: center; padding: 0 80px; }
+  #card h1 { font-size: 54px; font-weight: 600; letter-spacing: -0.01em; }
+  #card p { font-size: 25px; color: #d0d0d0; }
+  #dot { position: fixed; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255,255,255,.4); border: 2px solid #fff; opacity: 0; pointer-events: none; }
+  .still iframe { width: 100vw; height: 100vh; }
+  .still #caption { display: none; }
+</style>
+<script>if (location.search) document.documentElement.classList.add("still");</script>
+<iframe src="/"></iframe>
+<div id="caption"></div>
+<div id="card"><h1></h1><p></p></div>
+<div id="dot"></div>
+<script src="/stage-past.js"></script>
+<script src="/stage.js"></script>

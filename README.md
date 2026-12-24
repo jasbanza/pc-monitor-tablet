@@ -295,6 +295,7 @@ The tray icon's tooltip says what is wrong.
 - The dashboard (`agent/public/`) is plain HTML, CSS and JavaScript, and the agent serves it. The tablet reloads the page each time the agent starts, so to see your changes there, quit the tray app and start it again.
 - After you change `tray/PcMonitorTray.cs` or a helper in `agent/`, quit the tray app and run `tray\build.cmd` again.
 - After you change `android/`, rebuild and reinstall the app.
+- To record the pictures in this README again, run `node tools/demo/record.js`. It plays made-up data through the real dashboard in Microsoft Edge, and takes about half a minute. Add names to record only some, for example `gaming portrait`. The GIFs need Python with Pillow (`pip install pillow`). The scenes are in `tools/demo/stage.js`.
 - To use a different port, set `PC_MONITOR_PORT` for the agent and change `DASHBOARD_URL` in `MainActivity.kt`.
 
 ## Notes

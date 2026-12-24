@@ -4,6 +4,9 @@
 # Downloaded separately (see the README)
 tools/presentmon/
 
+# Frames from the picture recorder
+tools/demo/out/
+
 # Your saved dashboard layouts and games list
 agent/layout.json
 agent/games.json
