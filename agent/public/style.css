@@ -401,9 +401,15 @@ h2 b, .row b { color: var(--ink); font-weight: 500; font-variant-numeric: tabula
 /* A row that does not fit wraps to a second column, out of view, so no row is cut in half */
 .sessions, .tasks { flex-wrap: wrap; }
 .sessions > .row, .tasks > .row { width: 100%; }
-.tasks .row { grid-template-columns: minmax(0, 1fr) 4em 4.5em; column-gap: 0.8em; }
+.tasks-head, .tasks .row { display: grid; grid-template-columns: minmax(0, 1fr) 4em 4.5em; column-gap: 0.8em; }
+.tasks-head span { text-align: right; }
 .tasks .row span { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 .tasks .row b { text-align: right; }
+
+/* The tall T3 Code tile and Top apps, while they share the T3 Code tile's place */
+.usage + .usage-compact, .short .usage { display: none; }
+.short .usage + .usage-compact { display: flex; }
+.short .tasks { min-height: 3.15em; margin-top: 0.3em; } /* two apps; portrait has no height for more */
 
 /* The pace mark on a usage bar: what is left of the window's time. It stands
    out above and below the bar, so the bar may not clip it. */

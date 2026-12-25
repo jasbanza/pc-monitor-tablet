@@ -19,6 +19,7 @@ const MODES = {
   work: { cpu: 7, gpu: 6, temp: 42, power: 41, vram: 2.7, clock: 780, fan: 0, mem: 13.6 },
   build: { cpu: 46, gpu: 8, temp: 43, power: 46, vram: 2.7, clock: 1120, fan: 0, mem: 15.4 },
   agents: { cpu: 19, gpu: 5, temp: 42, power: 40, vram: 2.6, clock: 760, fan: 0, mem: 17.2 },
+  full: { cpu: 200, gpu: 5, temp: 43, power: 44, vram: 2.6, clock: 790, fan: 0, mem: 19.1 }, // over 100, so that nearly every thread is full
   video: { cpu: 6, gpu: 22, temp: 45, power: 62, vram: 3.1, clock: 1290, fan: 31, mem: 13.9 },
   game: { cpu: 31, gpu: 83, temp: 61, power: 236, vram: 9.4, clock: 2745, fan: 52, mem: 19.8 },
 };
@@ -53,7 +54,7 @@ function sample() {
   const fans = pc.fan < 5 ? 0 : pc.fan;
   const s = {
     t: now, uptime: (now - booted) / 1000,
-    cpu: { util, mhz: 4850 + pc.cpu * 5 + noise(130) }, cores: pc.cores,
+    cpu: { util, mhz: 4850 + Math.min(pc.cpu, 60) * 5 + noise(130) }, cores: pc.cores,
     mem: { used: (pc.mem + noise(0.04)) * GB, total: 31.1 * GB },
     gpu: { name: "NVIDIA GeForce RTX 5070 Ti", vendor: "ASUS", util: pc.gpuShown, temp: pc.temp, power: pc.power + noise(6), powerLimit: 320, memUsed: pc.vram * GB, memTotal: 15.9 * GB,
       clock: Math.round((pc.clock + noise(24)) / 15) * 15, memClock: 14001,
@@ -205,6 +206,11 @@ const SCENES = {
     yield* play(3);
     caption("White marks show the pace: a bar past its mark will last");
     yield* play(2.6);
+    caption("The agents start a big build, and the CPU fills up");
+    setMode("full"); load("node", 71, 2900); load("Code", 9);
+    yield* play(2.9);
+    caption("Over 80%, Top apps opens below T3 Code to show what is busy");
+    yield* play(4);
   },
   *gaming() {
     hello();

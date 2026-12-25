@@ -238,17 +238,23 @@ function fpsOf(app) {
   return app.times.length;
 }
 
+const drew = new Set(); // the games, in lowercase, that have drawn a frame since they started
+
 // The frame rate of the open game: the one in the foreground, or else the one
 // that draws the most frames. A game that draws nothing, as when it is
-// minimized, shows 0. Null when no game is open.
+// minimized, shows 0. Null when no game is open. A process that never drew,
+// such as a build that a game editor runs with no window, is not an open game.
 function currentFps() {
   if (fpsBlocked) return { blocked: true };
   const now = Date.now();
   for (const [key, app] of apps) if (now - app.seenAt > 2000) apps.delete(key);
   let best = null;
   for (const name of games.games) {
-    const drawing = [...apps.values()].filter((a) => appName(a).toLowerCase() === name.toLowerCase());
-    if (!drawing.length && !runningApps.has(name.toLowerCase())) continue;
+    const key = name.toLowerCase();
+    const drawing = [...apps.values()].filter((a) => appName(a).toLowerCase() === key);
+    if (drawing.length) drew.add(key);
+    else if (!runningApps.has(key)) drew.delete(key);
+    if (!drew.has(key)) continue;
     const value = Math.max(0, ...drawing.map(fpsOf));
     const isForeground = drawing.some((a) => a.pid === foregroundPid);
     if (!best || (isForeground && !best.isForeground) || (isForeground === best.isForeground && value > best.value)) {
@@ -290,8 +296,8 @@ function startTasks() {
 //
 // An app that draws at least 30 frames a second in the foreground for 5
 // seconds in a row goes on the games list by itself. The Frame rate tile shows
-// only games, so it hides while no game is open. A game counts as open while a
-// process of its name runs. An app taken for a game by mistake goes on the
+// only games, so it hides while no game is open. A game counts as open from its
+// first frame until no process of its name runs. An app taken for a game by mistake goes on the
 // "Not games" list, which starts with apps that draw fast but are not games.
 
 const GAMES_FILE = path.join(__dirname, "games.json");
@@ -301,7 +307,7 @@ let games = {
   games: [],
   notGames: [
     "brave", "chrome", "Claude", "Code", "Cursor", "Discord", "EpicGamesLauncher", "explorer", "firefox", "msedge",
-    "ms-teams", "obs64", "opera", "Slack", "Spotify", "steamwebhelper", "T3 Code (Beta)", "vivaldi", "vlc",
+    "ms-teams", "obs64", "opera", "Slack", "Spotify", "steamwebhelper", "T3 Code (Beta)", "UnrealEditor", "vivaldi", "vlc",
   ],
 };
 try {

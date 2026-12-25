@@ -14,9 +14,9 @@ The everyday layout, with the **Top apps** tile as a small task manager.
 
 ### Agent mode
 
-While [T3 Code](#t3-code) runs, its tile takes the place of Top apps. It shows the coding-agent threads that wait on you, and how much is left of your AI usage limits.
+While [T3 Code](#t3-code) runs, its tile takes the place of Top apps. It shows the coding-agent threads that wait on you, and how much is left of your AI usage limits. When the CPU gets busy, Top apps opens below it to show what is responsible.
 
-![Agent mode: T3 Code opens, and its tile shows waiting threads and usage limits](docs/agent-mode.gif)
+![Agent mode: T3 Code opens, its tile shows waiting threads and usage limits, and Top apps opens below it when the CPU fills up](docs/agent-mode.gif)
 
 ### Gaming
 
@@ -187,10 +187,10 @@ Tap **Edit** at the top of the dashboard, or choose **Edit layout** in the tray 
 - Drag a tile onto another to move it.
 - Tap **Pin** on a tile to fix it where it is, at its current width. The other tiles flow and stretch around pinned tiles. You cannot drag a pinned tile; tap **Unpin** to free it. A pin holds only in the orientation you made it in, because landscape and portrait use different grids.
 - Tap **Remove** on a tile to take it off the dashboard.
-- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code). **Top apps** shows the busiest apps, and it shows only while T3 Code is closed. **T3 Code with AI usage** and **Top apps** also come in tall versions, two rows high: the tall T3 Code tile adds the reset time of each usage limit, and the tall Top apps tile lists more apps.
+- Tap **Add tile** to put back a removed tile or add an alternative one. The panel shows a live preview of each tile. **CPU with threads** and **GPU with graphics card** combine two tiles in one wide tile, and their **tall** versions stack the same parts in a narrow tile two rows high. **Disk with drives** puts the drive space beside the disk chart, and **CPU threads, small** shows the thread bars at half the width. The T3 Code tiles are described [below](#t3-code). **Top apps** shows the busiest apps, and it shows while T3 Code is closed, or while the [CPU is busy](#busy-cpu). **T3 Code with AI usage** and **Top apps** also come in tall versions, two rows high: the tall T3 Code tile adds the reset time of each usage limit, and the tall Top apps tile lists more apps.
 - Tap **Reset layout** to restore the default tiles and remove all pins.
 
-Some tiles show only at some times: Frame rate while a game is open, the T3 Code tiles while T3 Code runs, and Top apps while T3 Code is closed. A hidden tile stays in the layout, and the other tiles close the gap. In edit mode, hidden tiles show dimmed, with a note that says when they show, so that you can still move or remove them. To have Top apps take the T3 Code tile's place, put it right after the T3 Code tile.
+Some tiles show only at some times: Frame rate while a game is open, the T3 Code tiles while T3 Code runs, and Top apps while T3 Code is closed or the CPU is busy. A hidden tile stays in the layout, and the other tiles close the gap. In edit mode, hidden tiles show dimmed, with a note that says when they show, so that you can still move or remove them. To have Top apps take the T3 Code tile's place, put it right after the T3 Code tile.
 
 Every open dashboard updates as you edit, so you can edit on the PC and watch the tablet change. When there are more tiles than fit, the dashboard scrolls.
 
@@ -236,14 +236,15 @@ The settings hold for both charts, in every layout and on every open dashboard. 
 
 ### Highlights
 
-A value is over its limit when its average over the last 3 seconds is above that limit. The limits are:
+A value is over its limit when its average over the last 3 seconds is above that limit. It counts as over until the average has stayed under the limit for 10 seconds. The limits are:
 
-- 90% for any percentage: CPU, the busiest thread, memory, GPU, VRAM, GPU power against its limit, the fans and disk Active.
+- 80% for CPU.
+- 90% for any other percentage: a single CPU thread, memory, GPU, VRAM, GPU power against its limit, the fans and disk Active.
 - Less than 10% left of an AI usage limit.
 - 65 °C for GPU temperature.
 - 100 Mbps for network speed, down or up.
 
-While a value is over its limit, its tile gets an orange border, and the value, its chart or its meter turn orange. A drive more than 90% full gets an orange meter, and its tile keeps its normal border.
+While a value is over its limit, its tile gets an orange border, and the value, its chart or its meter turn orange. Two cases keep the normal border: a single busy CPU thread turns only its number orange, and a drive more than 90% full turns only its meter orange.
 
 ![Orange highlights](docs/highlights.png)
 
@@ -257,14 +258,14 @@ On the test tablet (an 8-inch Android 15 tablet with a Unisoc SC9863A), the dash
 
 The **Frame rate** tile shows the FPS of the game you play, with its name. The FPS is the number of frames the game presented in the last second. The tile shows only while a game is open, because the frame rate of other apps tells you little.
 
-The agent finds games by itself. When an app in the foreground draws 30 frames a second or more for 5 seconds in a row, the agent puts it on the games list. A game counts as open while any process of its name runs, so the tile stays when you switch away from the game. It then shows 0 fps if the game stops drawing. When two games are open, the tile shows the one in the foreground.
+The agent finds games by itself. When an app in the foreground draws 30 frames a second or more for 5 seconds in a row, the agent puts it on the games list. A game counts as open from its first frame until no process of its name runs, so the tile stays when you switch away from the game. It then shows 0 fps if the game stops drawing. When two games are open, the tile shows the one in the foreground.
 
 Tap **Games** at the top of the dashboard to see the list:
 
 - Tap **Not a game** next to an app that the agent took for a game by mistake, such as a video player. It moves to the **Not games** list, folded away below the games, and the agent does not add it again.
 - Open **Not games** and tap **Is a game** to move an app back.
 
-The Not games list starts with apps that often draw fast but are not games, such as web browsers, Discord, Steam's overlay and T3 Code. The agent saves both lists in `agent/games.json`.
+The Not games list starts with apps that often draw fast but are not games, such as web browsers, Discord, Steam's overlay, Unreal Editor and T3 Code. The agent saves both lists in `agent/games.json`.
 
 ## T3 Code
 
@@ -279,6 +280,12 @@ A thread waits on you when its agent asks you a question, or when its latest run
 The agent reads T3 Code's thread database and its usage caches in `%USERPROFILE%\.t3` every 2 seconds. It only reads them and never writes to them. The tiles are hidden while T3 Code is not running, and the other tiles close the gap. The tiles stay in the layout, so they come back when T3 Code starts.
 
 These files are T3 Code's own, not a public interface, so a T3 Code update can change them. If the agent cannot read the threads, the T3 Code tile says so, and the usage still works.
+
+### Busy CPU
+
+While the CPU is [over its limit](#highlights) of 80%, Top apps opens below T3 Code so that you can see which app is responsible. The tall T3 Code tile shrinks to the upper half of its place, and Top apps takes the lower half, so no other tile moves. It closes again when the CPU has stayed under the limit for 10 seconds.
+
+This needs a layout with **T3 Code with AI usage, tall** and either Top apps tile. It does not happen while a game is open.
 
 ## Troubleshooting
 

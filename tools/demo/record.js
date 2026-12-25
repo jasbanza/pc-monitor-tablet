@@ -93,7 +93,11 @@ async function record(name) {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: still ? 4 / 3 : 1, mobile: false });
     await send("Page.addScriptToEvaluateOnNewDocument", { source: fs.readFileSync(path.join(__dirname, "inject.js"), "utf8") });
     await send("Page.navigate", { url: `http://127.0.0.1:${server.address().port}/stage.html${still ? "?still" : ""}` });
-    await sleep(1200);
+    for (let i = 0; !(await run("!!(window.agent && window.begin)").catch(() => false)); i++) {
+      if (i === 200) throw new Error("the dashboard did not load");
+      await sleep(100);
+    }
+    await sleep(500); // for the fonts and the first layout
     await run(`begin(${JSON.stringify(name)})`);
     for (;;) {
       const frame = await run("(async () => { const f = step(); if (f) await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return f; })()");

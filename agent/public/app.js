@@ -470,7 +470,7 @@ function render() {
   }
   for (const tile of all("section.card")) {
     for (const { alert, marks } of tile.alerts) for (const el of marks) el.classList.toggle("over", alert.on);
-    tile.classList.toggle("alert", tile.alerts.some(({ alert }) => alert.on));
+    tile.classList.toggle("alert", tile.alerts.some(({ alert }) => alert.on && alert.border !== false));
   }
 }
 
@@ -478,13 +478,18 @@ function render() {
 //
 // A tile gets an orange border while a value it shows is over its limit: when
 // the value's last 3 seconds average above it, as the charts' solid line does,
-// so one spike does not flash the border. `shows` finds the elements that show
-// the value; they turn orange too. The network and disk charts keep their
-// colors, because their second series is already orange.
+// so one spike does not flash the border. It stays orange until the average has
+// been under the limit for 10 seconds, so a load that moves around the limit
+// does not flash it either. `shows` finds the elements that show the value;
+// they turn orange too. The network and disk charts keep their colors, because
+// their second series is already orange.
 
 const ALERTS = [
-  { shows: '[data-bind="cpu-v"], [data-chart="cpu"]', limit: 90, value: (s) => s.cpu.util },
-  { shows: '[data-bind="threads-busiest"]', limit: 90, value: (s) => Math.max(0, ...s.cores) },
+  { shows: '[data-bind="cpu-v"], [data-chart="cpu"]', limit: 80, value: (s) => s.cpu.util },
+  // Each thread has its own average. The highest thread of each moment would be over
+  // the limit much of the time, because short bursts jump from thread to thread.
+  // One full thread is common in a build, so it does not turn the border orange.
+  { shows: '[data-bind="threads-busiest"]', limit: 90, value: (s) => s.cores, border: false },
   { shows: '[data-bind="mem-v"], [data-chart="mem"]', limit: 90, value: (s) => (s.mem.used / s.mem.total) * 100 },
   { shows: '[data-bind="gpu-v"], [data-chart="gpu"]', limit: 90, value: (s) => s.gpu?.util },
   { shows: '[data-bind="gpu-temp"]', limit: 65, value: (s) => s.gpu?.temp }, // °C
@@ -496,15 +501,19 @@ const ALERTS = [
   { shows: '[data-bind="disk-a"]', limit: 90, value: (s) => s.disk.active },
   { shows: "[data-usage], [data-usage-compact]", limit: 90, value: () => (t3?.usage.length ? Math.max(...t3.usage.map((u) => u.percent)) : null) },
 ];
-for (const a of ALERTS) a.recent = [];
+const ALERT_HOLD = 10000; // ms
+for (const a of ALERTS) Object.assign(a, { recent: [], until: 0, on: false });
+const cpuAlert = ALERTS[0]; // also opens Top apps, see arrange()
 
 // Once per sample.
 function checkAlerts(s) {
   for (const a of ALERTS) {
-    const v = a.value(s);
-    a.recent.push(v ?? 0);
+    const values = [a.value(s) ?? 0].flat();
+    a.recent.push(values);
     if (a.recent.length > AVERAGE) a.recent.shift();
-    a.on = v != null && a.recent.reduce((sum, x) => sum + x, 0) / a.recent.length > a.limit;
+    const over = values.some((_, i) => a.recent.reduce((sum, v) => sum + (v[i] ?? 0), 0) / AVERAGE > a.limit);
+    if (over) a.until = Date.now() + ALERT_HOLD;
+    a.on = Date.now() < a.until;
   }
 }
 
@@ -532,7 +541,7 @@ let saving = 0; // saves on their way to the agent
 // and show dimmed while editing, so that they can still be moved or removed.
 const NEEDS = {
   t3: { met: () => !!t3, when: "while T3 Code runs" },
-  "no-t3": { met: () => !t3, when: "while T3 Code is closed" },
+  "no-t3": { met: () => !t3, when: "while T3 Code is closed, or below its tall tile while the CPU is busy" },
   game: { met: () => !!latest?.fps, when: "while a game is open" },
 };
 const dormant = (s) => !!s.dataset.needs && !NEEDS[s.dataset.needs].met();
@@ -666,6 +675,18 @@ function arrange() {
   for (const s of tiles) {
     s.style.gridRow = `${gridRow[s.spot.row]} / span ${height(s)}`;
     s.style.gridColumn = `${s.spot.col + 1} / span ${s.spot.span}`;
+  }
+  // While the CPU is busy and no game is open, the tall T3 Code tile keeps the
+  // upper half of its place and Top apps gets the lower half. No other tile moves.
+  const upper = tiles.find((s) => s.dataset.tile === "t3-usage-tall");
+  const lower = sections().find((s) => s.querySelector("[data-tasks]"));
+  const split = !!upper && !!lower && cpuAlert.on && !latest?.fps && !editing;
+  for (const s of [upper, lower]) s?.classList.toggle("short", split);
+  if (split) {
+    upper.style.gridRow = gridRow[upper.spot.row];
+    lower.style.gridRow = gridRow[upper.spot.row + 1];
+    lower.style.gridColumn = upper.style.gridColumn;
+    lower.hidden = false;
   }
   main.style.gridTemplateColumns = `repeat(${total}, 1fr)`;
   // A row never shrinks below its content; spare height is shared by weight.
@@ -1010,7 +1031,9 @@ function connect() {
     if (layout !== saved.layouts[shownName()] && !dragging) showLayout(); // a game opened or closed
     else if (!!latest.fps !== hadGame) arrange();
     points.push(latest.point);
+    const wasBusy = cpuAlert.on;
     checkAlerts(latest);
+    if (cpuAlert.on !== wasBusy) arrange();
     if (points.length > N) points.shift();
     lastSampleAt = Date.now();
     setLive(true);
